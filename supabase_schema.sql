@@ -192,3 +192,33 @@ create trigger on_auth_user_created
 grant usage on schema public to anon, authenticated;
 grant all on all tables in schema public to anon, authenticated;
 grant all on all sequences in schema public to anon, authenticated;
+
+-- 10. STORAGE BUCKET & RLS POLICIES ('photos')
+insert into storage.buckets (id, name, public)
+values ('photos', 'photos', true)
+on conflict (id) do nothing;
+
+drop policy if exists "Public photo view" on storage.objects;
+create policy "Public photo view"
+  on storage.objects for select
+  to public
+  using (bucket_id = 'photos');
+
+drop policy if exists "Authenticated upload photos" on storage.objects;
+create policy "Authenticated upload photos"
+  on storage.objects for insert
+  to authenticated
+  with check (bucket_id = 'photos');
+
+drop policy if exists "Authenticated update photos" on storage.objects;
+create policy "Authenticated update photos"
+  on storage.objects for update
+  to authenticated
+  using (bucket_id = 'photos')
+  with check (bucket_id = 'photos');
+
+drop policy if exists "Authenticated delete photos" on storage.objects;
+create policy "Authenticated delete photos"
+  on storage.objects for delete
+  to authenticated
+  using (bucket_id = 'photos');
