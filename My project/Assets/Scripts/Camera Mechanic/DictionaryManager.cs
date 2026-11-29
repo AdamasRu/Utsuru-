@@ -212,7 +212,7 @@ namespace Utsuru.Capture
         public void SetFavorite(string photoId, bool favorite)
         {
             var photo = data.photos.Find(p => p.photoId == photoId);
-            if (photo != null && photo.isFavorite != favorite)
+            if (photo != null)
             {
                 photo.isFavorite = favorite;
                 Persist();
@@ -222,7 +222,7 @@ namespace Utsuru.Capture
         public void SetLike(string photoId, bool liked)
         {
             var photo = data.photos.Find(p => p.photoId == photoId);
-            if (photo != null && photo.isLiked != liked)
+            if (photo != null)
             {
                 photo.isLiked = liked;
                 Persist();
