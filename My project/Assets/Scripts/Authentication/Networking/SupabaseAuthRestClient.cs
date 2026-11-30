@@ -11,7 +11,7 @@ using Utsuru.Authentication.Configuration;
 namespace Utsuru.Authentication.Networking
 {
     /// <summary>
-    /// Base response model for Supabase REST requests.
+    /// Model pembungkus balasan dasar dari permintaan HTTP ke Supabase (sukses/gagal, kode HTTP, teks JSON, error).
     /// </summary>
     public class SupabaseRestResponse
     {
@@ -38,34 +38,39 @@ namespace Utsuru.Authentication.Networking
     }
 
     /// <summary>
-    /// Strongly-typed response model for Supabase REST requests.
+    /// Model pembungkus balasan HTTP bertipe generik (&lt;T&gt;):
+    /// ": SupabaseRestResponse" artinya class ini MEWARISI seluruh properti milik SupabaseRestResponse (Inheritance)
+    /// sekaligus menambahkan 1 properti baru bernama Data bertipe fleksibel &lt;T&gt;.
     /// </summary>
-    /// <typeparam name="T">Deserialized payload type.</typeparam>
+    /// <typeparam name="T">Tipe class tujuan hasil konversi JSON (misal SupabaseLoginResponse atau SignUpResponse).</typeparam>
     public class SupabaseRestResponse<T> : SupabaseRestResponse
     {
         public T Data { get; }
 
+        // ": base(...)" artinya mengirim nilai isSuccess, statusCode, dll. ke constructor class induk (SupabaseRestResponse).
         public SupabaseRestResponse(bool isSuccess, int statusCode, T data, string rawJson, string errorMessage, string errorCode = null)
             : base(isSuccess, statusCode, rawJson, errorMessage, errorCode)
         {
             Data = data;
         }
 
+        // Tanda "=>" langsung membuat dan mengembalikan objek SupabaseRestResponse<T>.
         public static SupabaseRestResponse<T> Success(int statusCode, T data, string rawJson) =>
             new SupabaseRestResponse<T>(true, statusCode, data, rawJson, null, null);
 
+        // "new static" menggantikan versi Failure milik induk agar mengembalikan tipe SupabaseRestResponse<T> dengan Data = default (null).
         public new static SupabaseRestResponse<T> Failure(int statusCode, string errorMessage, string rawJson = null, string errorCode = null) =>
             new SupabaseRestResponse<T>(false, statusCode, default, rawJson, errorMessage, errorCode);
     }
 
     /// <summary>
-    /// Reusable REST client for Supabase Authentication endpoints.
-    /// Communicates over standard HTTPS using HttpClient and Newtonsoft.Json.
-    /// Follows UTSURU offline-first architecture: no background polling, no realtime sockets.
+    /// Kurir REST API HTTPS untuk seluruh fitur autentikasi Supabase.
+    /// Memakai satu static HttpClient bersama (timeout 20 detik) dan Newtonsoft.Json.
+    /// Tidak melakukan polling di latar belakang (offline-first, hanya bekerja saat dipanggil).
     /// </summary>
     public class SupabaseAuthRestClient
     {
-        // Reusable static HttpClient instance to prevent socket exhaustion
+        // Memakai satu HttpClient static bersama untuk seluruh request agar tidak kehabisan port jaringan (socket exhaustion).
         private static readonly HttpClient SharedHttpClient = new HttpClient
         {
             Timeout = TimeSpan.FromSeconds(20)
@@ -75,10 +80,10 @@ namespace Utsuru.Authentication.Networking
         private readonly bool enableDebugLogging;
 
         /// <summary>
-        /// Initializes a new instance of the SupabaseAuthRestClient.
+        /// Membuat instance SupabaseAuthRestClient dengan konfigurasi proyek Supabase.
         /// </summary>
-        /// <param name="config">The SupabaseProjectConfig ScriptableObject containing Project URL and Publishable Key.</param>
-        /// <param name="enableDebugLogging">Whether to log sanitized diagnostic information.</param>
+        /// <param name="config">Aset SupabaseProjectConfig berisi URL dan Publishable Key.</param>
+        /// <param name="enableDebugLogging">Menyalakan/mematikan log debug aman di console.</param>
         public SupabaseAuthRestClient(SupabaseProjectConfig config, bool enableDebugLogging = false)
         {
             this.config = config ?? throw new ArgumentNullException(nameof(config));
@@ -86,23 +91,23 @@ namespace Utsuru.Authentication.Networking
         }
 
         /// <summary>
-        /// Sends an asynchronous GET request to a Supabase endpoint.
+        /// Mengirim request GET secara asynchronous ke endpoint Supabase (tanpa parse ke model khusus).
         /// </summary>
-        /// <param name="endpoint">The relative endpoint path (e.g., "/auth/v1/settings").</param>
-        /// <param name="cancellationToken">Optional cancellation token.</param>
-        /// <returns>A SupabaseRestResponse containing status code and raw response body.</returns>
+        /// <param name="endpoint">Path endpoint relatif (contoh: "/auth/v1/settings").</param>
+        /// <param name="cancellationToken">Token pembatalan opsional.</param>
+        /// <returns>SupabaseRestResponse berisi kode HTTP dan isi respons mentah.</returns>
         public async Task<SupabaseRestResponse> SendGetAsync(string endpoint, CancellationToken cancellationToken = default)
         {
             return await SendRequestInternalAsync<object>(HttpMethod.Get, endpoint, null, false, null, cancellationToken);
         }
 
         /// <summary>
-        /// Sends an asynchronous GET request and deserializes the JSON response into type T.
+        /// Mengirim request GET secara asynchronous dan mengubah JSON balasannya menjadi tipe T.
         /// </summary>
-        /// <typeparam name="T">The expected response data type.</typeparam>
-        /// <param name="endpoint">The relative endpoint path.</param>
-        /// <param name="cancellationToken">Optional cancellation token.</param>
-        /// <returns>A SupabaseRestResponse&lt;T&gt; with the deserialized payload.</returns>
+        /// <typeparam name="T">Tipe data hasil balasan yang diharapkan.</typeparam>
+        /// <param name="endpoint">Path endpoint relatif.</param>
+        /// <param name="cancellationToken">Token pembatalan opsional.</param>
+        /// <returns>SupabaseRestResponse&lt;T&gt; berisi data hasil parsing JSON.</returns>
         public async Task<SupabaseRestResponse<T>> SendGetAsync<T>(string endpoint, CancellationToken cancellationToken = default)
         {
             var raw = await SendRequestInternalAsync<T>(HttpMethod.Get, endpoint, null, true, null, cancellationToken);
@@ -110,35 +115,35 @@ namespace Utsuru.Authentication.Networking
         }
 
         /// <summary>
-        /// Sends an asynchronous POST request with a JSON payload to a Supabase endpoint.
+        /// Mengirim request POST dengan isi payload JSON secara asynchronous ke endpoint Supabase.
         /// </summary>
-        /// <typeparam name="TRequest">The request payload type.</typeparam>
-        /// <param name="endpoint">The relative endpoint path.</param>
-        /// <param name="payload">The request object to serialize into JSON.</param>
-        /// <param name="cancellationToken">Optional cancellation token.</param>
-        /// <returns>A SupabaseRestResponse containing status code and raw response body.</returns>
+        /// <typeparam name="TRequest">Tipe objek payload yang dikirim.</typeparam>
+        /// <param name="endpoint">Path endpoint relatif.</param>
+        /// <param name="payload">Objek data yang akan diubah menjadi JSON.</param>
+        /// <param name="cancellationToken">Token pembatalan opsional.</param>
+        /// <returns>SupabaseRestResponse berisi status sukses/gagal dan kode HTTP.</returns>
         public async Task<SupabaseRestResponse> SendPostAsync<TRequest>(string endpoint, TRequest payload, CancellationToken cancellationToken = default)
         {
             return await SendRequestInternalAsync<object>(HttpMethod.Post, endpoint, payload, false, null, cancellationToken);
         }
 
         /// <summary>
-        /// Sends an asynchronous POST request with a JSON payload and deserializes the JSON response.
+        /// Mengirim request POST berisi payload JSON dan mengubah JSON balasannya menjadi tipe TResponse.
         /// </summary>
-        /// <typeparam name="TRequest">The request payload type.</typeparam>
-        /// <typeparam name="TResponse">The expected response data type.</typeparam>
-        /// <param name="endpoint">The relative endpoint path.</param>
-        /// <param name="payload">The request object to serialize into JSON.</param>
-        /// <param name="cancellationToken">Optional cancellation token.</param>
-        /// <returns>A SupabaseRestResponse&lt;TResponse&gt; with the deserialized payload.</returns>
+        /// <typeparam name="TRequest">Tipe objek payload yang dikirim.</typeparam>
+        /// <typeparam name="TResponse">Tipe objek balasan yang diharapkan.</typeparam>
+        /// <param name="endpoint">Path endpoint relatif.</param>
+        /// <param name="payload">Objek data yang akan diubah menjadi JSON.</param>
+        /// <param name="cancellationToken">Token pembatalan opsional.</param>
+        /// <returns>SupabaseRestResponse&lt;TResponse&gt; berisi objek hasil konversi JSON.</returns>
         public async Task<SupabaseRestResponse<TResponse>> SendPostAsync<TRequest, TResponse>(string endpoint, TRequest payload, CancellationToken cancellationToken = default)
         {
             return await SendRequestInternalAsync<TResponse>(HttpMethod.Post, endpoint, payload, true, null, cancellationToken);
         }
 
         /// <summary>
-        /// Sends an asynchronous PUT request with a JSON payload and Bearer token, then deserializes the JSON response.
-        /// Used for authenticated user profile/password updates (PUT /auth/v1/user).
+        /// Mengirim request PUT dengan payload JSON + Bearer token otorisasi, lalu mengubah balasannya ke tipe TResponse.
+        /// Dipakai untuk memperbarui password user setelah kode OTP diverifikasi (PUT /auth/v1/user).
         /// </summary>
         public async Task<SupabaseRestResponse<TResponse>> SendPutAsync<TRequest, TResponse>(
             string endpoint,
@@ -150,7 +155,7 @@ namespace Utsuru.Authentication.Networking
         }
 
         /// <summary>
-        /// Sends an asynchronous PUT request with a JSON payload and Bearer token.
+        /// Mengirim request PUT dengan payload JSON + Bearer token tanpa mengonversi balasan ke model khusus.
         /// </summary>
         public async Task<SupabaseRestResponse> SendPutAsync<TRequest>(
             string endpoint,
@@ -162,7 +167,17 @@ namespace Utsuru.Authentication.Networking
         }
 
         /// <summary>
-        /// Core request dispatch and error-handling pipeline.
+        /// Mesin inti pengirim seluruh request HTTP dan penangan error jaringan/JSON.
+        /// - "private": hanya boleh dipanggil dari dalam class SupabaseAuthRestClient ini.
+        /// - "async Task<SupabaseRestResponse<TResult>>": berjalan asynchronous (tidak bikin game freeze saat menunggu internet), dan nantinya mengembalikan objek SupabaseRestResponse<TResult>.
+        /// - "<TResult>": tipe data hasil JSON-nya fleksibel (tergantung siapa yang memanggil, misal SupabaseLoginResponse atau SignUpResponse).
+        /// Parameter:
+        /// - method: jenis aksi HTTP (GET untuk ambil data, POST untuk kirim data baru, PUT untuk ubah data).
+        /// - endpoint: alamat tujuan relatif di Supabase (misal "/auth/v1/signup").
+        /// - payload: objek data C# yang mau dikirim sebagai JSON (boleh null kalau GET).
+        /// - deserializePayload: true = ubah JSON balasan dari server jadi objek C#; false = abaikan isi JSON-nya.
+        /// - bearerToken: token akses sementara/user (dipakai saat PUT /auth/v1/user, selain itu null).
+        /// - cancellationToken: alat untuk membatalkan request kalau prosesnya dihentikan dari luar.
         /// </summary>
         private async Task<SupabaseRestResponse<TResult>> SendRequestInternalAsync<TResult>(
             HttpMethod method,
@@ -172,20 +187,30 @@ namespace Utsuru.Authentication.Networking
             string bearerToken,
             CancellationToken cancellationToken)
         {
-            // Validate configuration before dispatching
+            // 1. Validasi konfigurasi URL & key Supabase terlebih dahulu sebelum mengirim request ke internet.
+            // Buat variabel teks kosong bernama configError untuk menampung pesan error jika validasi gagal.
             string configError = null;
+            // Jika aset config kosong (null) ATAU (||) IsValidConfig mengembalikan false (!),
+            // maka titipkan alasan error-nya ke variabel "out configError" lalu masuk ke blok { ... }.
             if (config == null || !config.IsValidConfig(out configError))
             {
+                // Tanda "??" = pakai configError; kalau ternyata masih null, pakai teks cadangan di sebelah kanan.
                 string safeConfigError = configError ?? "SupabaseProjectConfig is missing or invalid.";
+                // Tanda $"..." menyisipkan isi variabel {safeConfigError} ke dalam teks log peringatan kuning.
                 LogWarning($"Configuration error: {safeConfigError}");
+                // Berhenti dan kembalikan hasil Gagal (kode HTTP 0 karena belum sempat kirim ke internet).
                 return SupabaseRestResponse<TResult>.Failure(0, safeConfigError);
             }
 
-            // Build request URL
+            // 2. Gabungkan alamat dasar ProjectUrl dengan path endpoint tujuan (misal "/auth/v1/signup").
             string baseUrl = config.ProjectUrl;
+            // (endpoint ?? string.Empty) = kalau endpoint null anggap ""; .TrimStart('/') = buang tanda '/' di paling depan agar tidak dobel '//'.
             string cleanEndpoint = (endpoint ?? string.Empty).TrimStart('/');
+            // Gabungkan baseUrl + "/" + cleanEndpoint menjadi 1 alamat web utuh.
             string fullUrl = $"{baseUrl}/{cleanEndpoint}";
 
+            // Coba ubah teks fullUrl menjadi objek alamat web (Uri) dan simpan ke variabel "out Uri requestUri".
+            // Jika gagal (!Uri.TryCreate), berarti alamat URL-nya tidak sah -> langsung berhenti dan lapor gagal.
             if (!Uri.TryCreate(fullUrl, UriKind.Absolute, out Uri requestUri))
             {
                 string invalidUrlError = "Failed to construct valid absolute URI from Project URL and endpoint.";
@@ -193,57 +218,73 @@ namespace Utsuru.Authentication.Networking
                 return SupabaseRestResponse<TResult>.Failure(0, invalidUrlError);
             }
 
+            // try { ... } catch { ... } = coba kirim ke internet; kalau timeout/offline/error, tangkap di bawah supaya game tidak crash.
             try
             {
+                // 3. Blok "using (...)": buat paket surat HTTP (HttpRequestMessage) dan pastikan memorinya otomatis dibersihkan setelah selesai.
                 using (var request = new HttpRequestMessage(method, requestUri))
                 {
-                    // Publishable Key is sent strictly via the 'apikey' header.
-                    // Never send the Publishable Key as a Bearer access token.
+                    // Pasang Publishable Key di header 'apikey' (wajib untuk semua request ke Supabase).
+                    // Jangan pernah menaruh Publishable Key sebagai Bearer token akses user.
                     request.Headers.Add("apikey", config.PublishableKey);
+                    // Beritahu server bahwa kita hanya menerima balasan berformat JSON ("application/json").
                     request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
 
+                    // Jika membawa token user (misal saat ganti password di PUT /auth/v1/user), pasang header Authorization: Bearer <token>.
                     if (!string.IsNullOrEmpty(bearerToken))
                     {
                         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearerToken);
                     }
 
-                    // Serialize payload if provided
+                    // Untuk metode POST atau PUT yang membawa data (payload != null):
                     if (payload != null && (method == HttpMethod.Post || method == HttpMethod.Put))
                     {
+                        // Ubah objek C# 'payload' menjadi teks JSON, lalu bungkus sebagai isi (Content) paket HTTP berformat UTF-8.
                         string jsonContent = JsonConvert.SerializeObject(payload);
                         request.Content = new StringContent(jsonContent, Encoding.UTF8, "application/json");
                     }
 
                     LogDebug($"Sending {method} request to {requestUri.AbsolutePath}");
 
+                    // 4. Kirim request ke internet via SharedHttpClient.
+                    // "await" = tunggu balasannya sampai selesai tanpa membuat game macet/freeze.
+                    // ".ConfigureAwait(false)" = setelah balasan datang, lanjutkan di background thread (standar aman untuk library HTTP).
                     using (var response = await SharedHttpClient.SendAsync(request, HttpCompletionOption.ResponseContentRead, cancellationToken).ConfigureAwait(false))
                     {
+                        // Ambil angka kode status HTTP (misal 200 = OK, 400 = Bad Request, 429 = Too Many Requests).
                         int statusCode = (int)response.StatusCode;
+                        // Baca seluruh isi teks balasan dari server Supabase secara asynchronous.
                         string responseBody = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
 
                         LogDebug($"Received response HTTP {statusCode} for {requestUri.AbsolutePath}");
 
+                        // 5a. Jika server membalas sukses (HTTP 200-299):
                         if (response.IsSuccessStatusCode)
                         {
+                            // Jika pemanggil meminta hasil konversi JSON ke tipe TResult DAN isi balasannya tidak kosong:
                             if (deserializePayload && !string.IsNullOrWhiteSpace(responseBody))
                             {
                                 try
                                 {
+                                    // Deserialize = ubah teks JSON dari server menjadi objek C# bertipe TResult.
                                     TResult deserialized = JsonConvert.DeserializeObject<TResult>(responseBody);
                                     return SupabaseRestResponse<TResult>.Success(statusCode, deserialized, responseBody);
                                 }
                                 catch (JsonException jsonEx)
                                 {
+                                    // Kalau teks JSON dari server ternyata formatnya aneh/gagal dibaca, lapor gagal parsing.
                                     string parseError = "Failed to parse successful JSON response from server.";
                                     LogWarning($"{parseError} Error: {jsonEx.Message}");
                                     return SupabaseRestResponse<TResult>.Failure(statusCode, parseError, responseBody);
                                 }
                             }
 
+                            // Jika tidak butuh konversi JSON (misal cuma butuh status sukses), kembalikan Success dengan Data = default (null).
                             return SupabaseRestResponse<TResult>.Success(statusCode, default, responseBody);
                         }
 
-                        // Parse standard Supabase error response if available
+                        // 5b. Jika server membalas gagal (HTTP 4xx/5xx): ekstrak pesan error rapi dari JSON Supabase.
+                        // "var (a, b) = ..." menerima 2 nilai sekaligus (Tuple) dari fungsi ExtractSupabaseError.
                         var (parsedErrorMessage, parsedErrorCode) = ExtractSupabaseError(responseBody, statusCode, response.ReasonPhrase);
                         LogWarning($"HTTP {statusCode} on {requestUri.AbsolutePath}: {parsedErrorMessage} (ErrorCode: {parsedErrorCode ?? "none"})");
                         return SupabaseRestResponse<TResult>.Failure(statusCode, parsedErrorMessage, responseBody, parsedErrorCode);
@@ -252,6 +293,7 @@ namespace Utsuru.Authentication.Networking
             }
             catch (OperationCanceledException)
             {
+                // Masuk ke sini jika proses dibatalkan oleh cancellationToken ATAU melewati batas timeout 20 detik.
                 if (cancellationToken.IsCancellationRequested)
                 {
                     LogWarning($"Request to {requestUri.AbsolutePath} was cancelled.");
@@ -263,25 +305,26 @@ namespace Utsuru.Authentication.Networking
             }
             catch (HttpRequestException httpEx)
             {
-                // Network or DNS failure
+                // Masuk ke sini jika pemain sedang offline / Wi-Fi mati / DNS gagal terhubung ke Supabase.
                 LogWarning($"Network error connecting to {requestUri.Host}: {httpEx.Message}");
                 return SupabaseRestResponse<TResult>.Failure(0, $"Network error: Unable to connect to Supabase server ({requestUri.Host}). Please check your connection.", null, "network_error");
             }
             catch (Exception ex)
             {
-                // General unexpected exception
+                // Penangkap cadangan untuk semua error tak terduga lainnya supaya game tidak crash.
                 LogWarning($"Unexpected error during request: {ex.Message}");
                 return SupabaseRestResponse<TResult>.Failure(0, $"Unexpected request error: {ex.Message}", null, "unexpected_error");
             }
         }
 
         /// <summary>
-        /// Extracts user-friendly error messages and error codes from standard Supabase error response JSON.
-        /// Supabase Auth returns {"msg": "..."} or {"error_description": "..."} or {"message": "..."}
-        /// along with optional {"error_code": "..."} or {"error": "..."}.
+        /// Mengambil pesan error dan kode error yang mudah dibaca dari balasan JSON error Supabase.
+        /// Format error Supabase Auth bisa memakai field "msg", "error_description", atau "message".
+        /// Tipe kembalian "(string message, string errorCode)" artinya fungsi ini mengembalikan 2 teks sekaligus (Tuple).
         /// </summary>
         private static (string message, string errorCode) ExtractSupabaseError(string responseBody, int statusCode, string fallbackReason)
         {
+            // Jika server membalas body kosong, buat pesan default berisi kode HTTP-nya (misal "Server returned HTTP 500").
             if (string.IsNullOrWhiteSpace(responseBody))
             {
                 return ($"Server returned HTTP {statusCode} ({fallbackReason ?? "Error"}).", null);
@@ -289,8 +332,11 @@ namespace Utsuru.Authentication.Networking
 
             try
             {
+                // Ubah teks JSON error dari Supabase menjadi objek SupabaseErrorPayload.
                 var errorObj = JsonConvert.DeserializeObject<SupabaseErrorPayload>(responseBody);
+                // Tanda "?." = kalau errorObj ada isinya, panggil GetFormattedMessage() untuk mengambil pesan yang tidak kosong.
                 string message = errorObj?.GetFormattedMessage();
+                // Tanda "??" = pakai ErrorCode; kalau kosong, pakai Error.
                 string code = errorObj?.ErrorCode ?? errorObj?.Error;
                 if (!string.IsNullOrWhiteSpace(message))
                 {
@@ -300,7 +346,7 @@ namespace Utsuru.Authentication.Networking
             }
             catch
             {
-                // Non-JSON response (e.g. cloudflare HTML error page)
+                // Jika respons bukan JSON (misal halaman HTML error dari Cloudflare), abaikan parse dan pakai pesan fallback di bawah.
             }
 
             return ($"Server returned HTTP {statusCode} ({fallbackReason ?? "Error"}).", null);
@@ -319,6 +365,7 @@ namespace Utsuru.Authentication.Networking
             Debug.LogWarning($"[SupabaseAuthRestClient] {message}");
         }
 
+        // Cetakan internal untuk menampung berbagai kemungkinan nama field error JSON dari Supabase.
         [JsonObject]
         private class SupabaseErrorPayload
         {
@@ -340,6 +387,7 @@ namespace Utsuru.Authentication.Networking
             [JsonProperty("error_description")]
             public string ErrorDescription { get; set; }
 
+            // Pilih field pesan error mana saja yang berisi teks (urut dari Msg -> Message -> ErrorDescription -> Error).
             public string GetFormattedMessage()
             {
                 if (!string.IsNullOrWhiteSpace(Msg)) return Msg;

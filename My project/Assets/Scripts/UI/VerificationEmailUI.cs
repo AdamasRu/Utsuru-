@@ -4,7 +4,7 @@ using TMPro;
 namespace Utsuru.UI
 {
     /// <summary>
-    /// Handles dynamic email display across SignUpPanel and EmailSentPanel.
+    /// Menyalurkan alamat email dari form Sign Up agar tampil otomatis di layar EmailSentPanel ("cek email kamu").
     /// </summary>
     public class VerificationEmailUI : MonoBehaviour
     {
@@ -23,7 +23,7 @@ namespace Utsuru.UI
         public TMP_Text EmailDisplayText => emailDisplayText;
 
         /// <summary>
-        /// Reads the email from the SignUp input field and applies it to the EmailSent display.
+        /// Membaca teks email yang diketik di SignUpPanel lalu menampilkannya di EmailSentPanel.
         /// </summary>
         public void SyncEmailFromSignUp()
         {
@@ -34,13 +34,14 @@ namespace Utsuru.UI
         }
 
         /// <summary>
-        /// Updates the displayed email text dynamically.
+        /// Mengubah teks tampilan alamat email pada EmailSentPanel.
         /// </summary>
-        /// <param name="email">Email address to display.</param>
+        /// <param name="email">Alamat email yang akan ditampilkan.</param>
         public void SetEmail(string email)
         {
             if (emailDisplayText != null)
             {
+                // Jika email kosong, tampilkan alamat cadangan (fallbackEmail); jika ada, rapikan spasinya.
                 if (string.IsNullOrWhiteSpace(email))
                 {
                     emailDisplayText.text = fallbackEmail;
@@ -53,7 +54,7 @@ namespace Utsuru.UI
         }
 
         /// <summary>
-        /// Gets the current text entered into the SignUp email input field.
+        /// Mengambil teks email yang saat ini diketik pada form Sign Up (dipakai juga saat tombol Resend diklik).
         /// </summary>
         public string GetEnteredSignUpEmail()
         {
@@ -61,6 +62,7 @@ namespace Utsuru.UI
         }
 
 #if UNITY_EDITOR
+        // Otomatis mencari referensi objek input dan teks email di Canvas saat diedit di Unity Editor.
         private void OnValidate()
         {
             AutoAssignReferences();
@@ -89,4 +91,3 @@ namespace Utsuru.UI
 #endif
     }
 }
-

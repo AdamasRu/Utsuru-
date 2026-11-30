@@ -11,10 +11,9 @@ using Utsuru.Authentication;
 namespace Utsuru.UI
 {
     /// <summary>
-    /// Centralized UI manager for the local prototype AuthenticationScene.
-    /// Manages navigation between all five authentication panels, validates local inputs,
-    /// coordinates dynamic email display, and provides temporary prototype feedback.
-    /// Does not connect to or simulate an authentication backend.
+    /// Pengendali utama seluruh tampilan antarmuka di scene LoginPage.
+    /// Mengatur perpindahan 5 panel (Login, Sign Up, Email Sent, Forgot Password, Reset Password),
+    /// validasi input awal, tombol Guest, toast notifikasi, serta meneruskan aksi tombol ke AuthManager & SessionManager.
     /// </summary>
     public class AuthenticationUIManager : MonoBehaviour
     {
@@ -102,15 +101,18 @@ namespace Utsuru.UI
 
         private void Awake()
         {
-            // Phase A4: Check if a remembered account exists and bypass login UI immediately
+            // Langkah 0 (Startup Bypass): Cek dulu apakah pemain kemarin sudah login + Remember Me.
+            // Jika ya, langsung pindah ke HomeScreen dan hentikan inisialisasi UI Login agar tidak berkedip.
             if (StartupManager.CheckAndPerformStartupBypass(gameObject))
             {
                 return;
             }
 
+            // Hanya dijalankan di Unity Editor untuk mencari referensi UI secara otomatis (dibungkus #if UNITY_EDITOR agar build .exe tidak error).
 #if UNITY_EDITOR
             AutoAssignReferences();
 #endif
+            // Siapkan teks tombol asli, pasang event klik semua tombol, nyalakan efek visual sakura, dan siapkan toast notifikasi.
             CacheButtonTexts();
             SetupButtonListeners();
             InitializeVisualEffects();
@@ -119,6 +121,7 @@ namespace Utsuru.UI
             HideToast();
         }
 
+        // Menyalakan background bersama, efek hujan bunga sakura (UISakuraRain), dan efek hover/klik tombol (UIPanelAnimator).
         private void InitializeVisualEffects()
         {
             Canvas canvas = GetComponentInParent<Canvas>() ?? FindFirstObjectByType<Canvas>();
@@ -135,6 +138,7 @@ namespace Utsuru.UI
             }
         }
 
+        // Mengumpulkan ke-5 GameObject panel ke dalam satu array agar mudah di-loop.
         private GameObject[] GetAllAuthPanels()
         {
             return new GameObject[]
@@ -147,6 +151,7 @@ namespace Utsuru.UI
             };
         }
 
+        // Menyimpan teks asli tombol (misal "Log In", "Sign Up") sebelum diubah sementara menjadi "Logging In..." saat loading.
         private void CacheButtonTexts()
         {
             if (loginButton != null)
@@ -197,16 +202,16 @@ namespace Utsuru.UI
 
         private void Start()
         {
-            // LoginPanel is the initial active panel
+            // Saat scene LoginPage mulai tampil, panel pertama yang dibuka adalah LoginPanel.
             ShowLoginPanel();
         }
 
         #region Panel Navigation
 
         /// <summary>
-        /// Activates the specified panel and hides all other authentication panels smoothly.
+        /// Mengaktifkan panel yang dituju dan menyembunyikan ke-4 panel lainnya dengan animasi transisi.
         /// </summary>
-        /// <param name="activePanel">The GameObject of the panel to show.</param>
+        /// <param name="activePanel">GameObject panel yang ingin ditampilkan.</param>
         public void ShowPanel(GameObject activePanel)
         {
             if (activePanel == null) return;
@@ -244,7 +249,7 @@ namespace Utsuru.UI
             if (panelTransitionCoroutine != null)
             {
                 StopCoroutine(panelTransitionCoroutine);
-                // Clean up any mid-flight panels cleanly before starting the new switch
+                // Hentikan animasi sebelumnya dengan rapi sebelum memulai perpindahan panel yang baru.
                 for (int i = 0; i < allPanels.Length; i++)
                 {
                     if (allPanels[i] != null && allPanels[i] != previousPanel)
@@ -301,6 +306,7 @@ namespace Utsuru.UI
 
         #region Button Event Listeners Setup
 
+        // Menghubungkan event klik setiap tombol di ke-5 panel ke method aksinya masing-masing.
         private void SetupButtonListeners()
         {
             // Login Panel
@@ -349,7 +355,7 @@ namespace Utsuru.UI
                 if (button.onClick.GetPersistentTarget(i) == (UnityEngine.Object)this &&
                     button.onClick.GetPersistentMethodName(i) == targetMethodName)
                 {
-                    return; // Already registered in Inspector! Do not duplicate.
+                    return; // Sudah terdaftar di Inspector! Jangan didaftarkan lagi agar tidak terpanggil dua kali saat diklik.
                 }
             }
 
@@ -374,37 +380,39 @@ namespace Utsuru.UI
             }
         }
 
+        // Dipanggil saat tombol "Log In" diklik pemain.
         public async void OnLoginButtonClicked()
         {
+            // Ambil teks email (rapikan spasi) dan password dari kotak input.
             string email = loginEmailInput != null ? loginEmailInput.text.Trim() : string.Empty;
             string password = loginPasswordInput != null ? loginPasswordInput.text : string.Empty;
 
-            // 1. Client-side credential validation:
-            // If email is empty, invalid format, or password empty, immediately show IncorrectEmailPassword-Box
-            // and do NOT show the black toast box at the bottom.
+            // 1. Validasi lokal di laptop pemain sebelum memanggil internet:
+            //    Jika email kosong, format salah, atau password kosong, langsung munculkan kotak alert merah (bukan toast hitam di bawah).
             if (string.IsNullOrEmpty(email) || !IsValidEmail(email) || string.IsNullOrEmpty(password))
             {
                 ShowIncorrectCredentialsAlert();
                 return;
             }
 
-            // 2. Prevent duplicate submissions and update UI loading state
+            // 2. Matikan tombol (ubah teks jadi "Logging In...") agar tidak diklik berulang saat menunggu server.
             SetLoginLoadingState(true);
             HideIncorrectCredentialsAlert();
             HideToast();
 
             try
             {
+                // 3. Panggil AuthManager.LoginAsync dan tunggu (await) balasan dari server Supabase.
                 var auth = EnsureAuthManager();
                 var result = await auth.LoginAsync(email, password);
 
                 if (result.IsSuccess)
                 {
-                    // Phase A4: Connect in-memory session to local persistent storage
+                    // 4a. Login sukses! Cek apakah kotak Remember Me dicentang lalu simpan sesi ke SessionManager.
                     bool rememberMe = rememberMeToggle != null && rememberMeToggle.isOn;
                     SessionManager.EnsureInstance().SaveRegisteredSession(result.Session, rememberMe);
 
-                    // Clear password upon successful login
+                    // Kosongkan kotak input password demi keamanan.
                     if (loginPasswordInput != null)
                     {
                         loginPasswordInput.text = string.Empty;
@@ -412,13 +420,14 @@ namespace Utsuru.UI
                     HideIncorrectCredentialsAlert();
                     HideToast();
 
-                    // Navigate to HomeScreen scene with smooth fade
+                    // 4b. Pindah ke scene HomeScreen dengan efek transisi fade halus.
                     Debug.Log("[AuthenticationUIManager] Login successful. Navigating to HomeScreen scene...");
                     UISceneFader.LoadSceneWithFade("HomeScreen");
                 }
                 else
                 {
-                    // If email is not confirmed, set up verification UI so the player can resend if needed
+                    // 5. Jika login ditolak server:
+                    //    Jika karena email belum diverifikasi, tampilkan email ke VerificationEmailUI dan beri pesan verifikasi.
                     if (result.ErrorCode == "email_not_confirmed")
                     {
                         HideIncorrectCredentialsAlert();
@@ -430,13 +439,12 @@ namespace Utsuru.UI
                     }
                     else if (IsCredentialError(result.ErrorCode, result.StatusCode))
                     {
-                        // Email is wrong, unregistered, or password is incorrect:
-                        // Show IncorrectEmailPassword-Box and eliminate the black toast box at the bottom.
+                        // Email salah/tidak terdaftar atau password salah: tampilkan kotak alert merah.
                         ShowIncorrectCredentialsAlert();
                     }
                     else
                     {
-                        // Network error, rate limited, server error, etc.
+                        // Error lainnya (offline, timeout, rate limit): tampilkan pesan toast di bawah.
                         HideIncorrectCredentialsAlert();
                         ShowTemporaryMessage(result.ErrorMessage);
                     }
@@ -449,10 +457,12 @@ namespace Utsuru.UI
             }
             finally
             {
+                // Apapun hasilnya (sukses atau gagal), aktifkan tombol Login kembali di blok finally.
                 SetLoginLoadingState(false);
             }
         }
 
+        // Mengecek apakah error dari Supabase termasuk kesalahan email/password (yang harus memunculkan kotak merah alert).
         private bool IsCredentialError(string errorCode, int statusCode)
         {
             if (errorCode == "invalid_credentials" ||
@@ -503,21 +513,23 @@ namespace Utsuru.UI
             }
         }
 
+        // Dipanggil saat tombol "Play as Guest" diklik pemain (langsung main offline tanpa login Supabase).
         public void OnPlayAsGuestButtonClicked()
         {
             if (UISceneFader.IsTransitioning) return;
 
             Debug.Log("[AuthenticationUIManager] Starting game in Guest mode...");
 
+            // Nonaktifkan tombol agar tidak bisa diklik dua kali saat transisi.
             if (playAsGuestButton != null)
             {
                 playAsGuestButton.interactable = false;
             }
 
-            // Set up guest session in SessionManager
+            // Aktifkan mode sesi Guest pada SessionManager (is_logged_in = false, local_profile_id stabil).
             SessionManager.EnsureInstance().SetGuestSession("Guest");
 
-            // Transition smoothly to HomeScreen
+            // Pindah ke scene HomeScreen dengan transisi fade halus.
             Time.timeScale = 1f;
             UISceneFader.LoadSceneWithFade("HomeScreen");
         }
@@ -535,13 +547,14 @@ namespace Utsuru.UI
             HideIncorrectCredentialsAlert();
         }
 
+        // Dipanggil saat tombol "Continue / Sign Up" di panel pendaftaran diklik pemain.
         public async void OnSignUpSubmitClicked()
         {
             string email = signUpEmailInput != null ? signUpEmailInput.text.Trim() : string.Empty;
             string username = signUpUsernameInput != null ? signUpUsernameInput.text.Trim() : string.Empty;
             string password = signUpPasswordInput != null ? signUpPasswordInput.text : string.Empty;
 
-            // Validate inputs locally first before dispatching network request
+            // 1. Validasi seluruh input secara lokal terlebih dahulu sebelum mengirim request ke internet.
             if (string.IsNullOrEmpty(email) && string.IsNullOrEmpty(password))
             {
                 ShowTemporaryMessage("Please enter your email and password.");
@@ -566,17 +579,18 @@ namespace Utsuru.UI
                 return;
             }
 
-            // Prevent repeated submissions while request is in-flight
+            // 2. Matikan tombol ("Signing Up...") selama menunggu balasan server.
             SetSignUpLoadingState(true);
 
             try
             {
+                // 3. Panggil AuthManager.SignUpAsync untuk mendaftarkan akun ke Supabase.
                 var auth = EnsureAuthManager();
                 var result = await auth.SignUpAsync(email, password, username);
 
                 if (result.IsSuccess)
                 {
-                    // Securely clear password input field
+                    // Kosongkan input password setelah pendaftaran berhasil.
                     if (signUpPasswordInput != null)
                     {
                         signUpPasswordInput.text = string.Empty;
@@ -584,19 +598,19 @@ namespace Utsuru.UI
 
                     if (result.IsEmailConfirmationRequired)
                     {
-                        // Pass registered email to dynamic verification display
+                        // Kirim email pendaftaran ke VerificationEmailUI agar ditampilkan di EmailSentPanel.
                         if (verificationEmailUI != null)
                         {
                             verificationEmailUI.SetEmail(email);
                         }
 
-                        // Open EmailSentPanel
+                        // Pindah ke panel "Cek email kamu untuk verifikasi".
                         ShowEmailSentPanel();
                         ShowTemporaryMessage("Verification email sent! Check your inbox.");
                     }
                     else
                     {
-                        // Email confirmation is OFF in Supabase - transition smoothly to login panel
+                        // Jika konfirmasi email dimatikan di Supabase, langsung arahkan ke LoginPanel dan isikan emailnya.
                         ShowLoginPanel();
                         if (loginEmailInput != null)
                         {
@@ -607,7 +621,7 @@ namespace Utsuru.UI
                 }
                 else
                 {
-                    // Remain on SignUpPanel and display error message
+                    // Jika pendaftaran ditolak (misal email sudah terdaftar), tetap di SignUpPanel dan tampilkan pesan error.
                     ShowTemporaryMessage(result.ErrorMessage);
                 }
             }
@@ -621,35 +635,42 @@ namespace Utsuru.UI
             }
         }
 
+        // Dipanggil saat tombol "Resend Verification Email" diklik di EmailSentPanel.
         public async void OnResendVerificationClicked()
         {
+            // 1. Cek apakah masa tunggu (cooldown 60 detik) masih berjalan agar user tidak spam kirim email.
             if (resendCooldownRemaining > 0f)
             {
                 ShowTemporaryMessage($"Please wait {Mathf.CeilToInt(resendCooldownRemaining)}s before resending.");
                 return;
             }
 
+            // 2. Ambil alamat email yang baru didaftarkan dari VerificationEmailUI; kalau kosong, ambil langsung dari kotak input Sign Up.
             string email = verificationEmailUI != null ? verificationEmailUI.GetEnteredSignUpEmail() : string.Empty;
             if (string.IsNullOrEmpty(email) && signUpEmailInput != null)
             {
                 email = signUpEmailInput.text.Trim();
             }
 
+            // 3. Validasi lokal format email sebelum memanggil server.
             if (string.IsNullOrEmpty(email) || !IsValidEmail(email))
             {
                 ShowTemporaryMessage("No valid email address found to resend verification.");
                 return;
             }
 
+            // Kunci tombol sementara ("Sending...") selama request berjalan.
             SetResendLoadingState(true);
 
             try
             {
+                // 4. Kirim ulang email verifikasi lewat AuthManager lalu tunggu hasilnya (await).
                 var auth = EnsureAuthManager();
                 var result = await auth.ResendVerificationEmailAsync(email);
 
                 if (result.IsSuccess)
                 {
+                    // Jika sukses terkirim, tampilkan pesan dan jalankan timer cooldown 60 detik.
                     ShowTemporaryMessage("Verification email resent! Check your inbox.");
                     StartResendCooldown(60f);
                 }
@@ -668,6 +689,7 @@ namespace Utsuru.UI
             }
         }
 
+        // Memastikan referensi AuthManager ada; jika belum dipasang di Inspector, buat/cari otomatis lewat AuthManager.EnsureInstance().
         private AuthManager EnsureAuthManager()
         {
             if (authManager == null)
@@ -719,6 +741,7 @@ namespace Utsuru.UI
             resendCooldownCoroutine = StartCoroutine(ResendCooldownRoutine(durationSeconds));
         }
 
+        // Coroutine hitung mundur (1 detik per langkah) agar tombol Resend terkunci selama 60 detik.
         private IEnumerator ResendCooldownRoutine(float durationSeconds)
         {
             resendCooldownRemaining = durationSeconds;
@@ -775,10 +798,12 @@ namespace Utsuru.UI
             }
         }
 
+        // Dipanggil saat tombol "Continue" di panel Lupa Password (ForgotPasswordPanel) diklik.
         public async void OnForgotPasswordSubmitClicked()
         {
             string email = forgotPasswordEmailInput != null ? forgotPasswordEmailInput.text.Trim() : string.Empty;
 
+            // 1. Validasi lokal format email sebelum memanggil server.
             if (string.IsNullOrEmpty(email))
             {
                 ShowTemporaryMessage("Please enter your email address.");
@@ -795,11 +820,13 @@ namespace Utsuru.UI
 
             try
             {
+                // 2. Minta AuthManager mengirim email berisi kode OTP reset password.
                 var auth = EnsureAuthManager();
                 var result = await auth.SendPasswordResetEmailAsync(email);
 
                 if (result.IsSuccess)
                 {
+                    // Jika berhasil terkirim, buka panel untuk memasukkan kode OTP dan password baru.
                     ShowTemporaryMessage("Reset code sent! Please check your email inbox.");
                     ShowResetPasswordPanel();
                 }
@@ -818,8 +845,10 @@ namespace Utsuru.UI
             }
         }
 
+        // Dipanggil saat tombol "Continue" di panel Reset Password (masukkan kode OTP + password baru) diklik.
         public async void OnResetPasswordSubmitClicked()
         {
+            // 1. Cari alamat email tujuan dari AuthManager, input ForgotPassword, atau input Login.
             string email = EnsureAuthManager().LastRecoveryEmail;
             if (string.IsNullOrEmpty(email) && forgotPasswordEmailInput != null)
             {
@@ -837,10 +866,12 @@ namespace Utsuru.UI
                 return;
             }
 
+            // 2. Ambil kode OTP, password baru, dan konfirmasi password baru dari kotak input.
             string resetCode = resetPasswordCodeInput != null ? resetPasswordCodeInput.text.Trim() : string.Empty;
             string newPassword = resetPasswordNewInput != null ? resetPasswordNewInput.text : string.Empty;
             string confirmPassword = resetPasswordConfirmInput != null ? resetPasswordConfirmInput.text : string.Empty;
 
+            // 3. Validasi kode tidak kosong, password minimal 6 karakter, dan password baru == konfirmasi password.
             if (string.IsNullOrEmpty(resetCode))
             {
                 ShowTemporaryMessage("Please enter your reset code.");
@@ -875,17 +906,18 @@ namespace Utsuru.UI
 
             try
             {
+                // 4. Jalankan proses 2 tahap di AuthManager (verifikasi OTP lalu update password baru).
                 var auth = EnsureAuthManager();
                 var result = await auth.ResetPasswordWithCodeAsync(email, resetCode, newPassword);
 
                 if (result.IsSuccess)
                 {
-                    // Clear fields
+                    // Kosongkan semua kotak input reset password.
                     if (resetPasswordCodeInput != null) resetPasswordCodeInput.text = string.Empty;
                     if (resetPasswordNewInput != null) resetPasswordNewInput.text = string.Empty;
                     if (resetPasswordConfirmInput != null) resetPasswordConfirmInput.text = string.Empty;
 
-                    // Pre-fill email in LoginPanel for convenience
+                    // Isikan email otomatis ke form Login agar pemain tinggal memasukkan password baru.
                     if (loginEmailInput != null)
                     {
                         loginEmailInput.text = email;
@@ -913,10 +945,10 @@ namespace Utsuru.UI
             }
         }
 
+        // Mengecek format email standar (ada teks, '@', dan domain bertitik) memakai Regex.
         private bool IsValidEmail(string email)
         {
             if (string.IsNullOrWhiteSpace(email)) return false;
-            // Simple robust regex check for user@domain.tld
             return Regex.IsMatch(email, @"^[^@\s]+@[^@\s]+\.[^@\s]+$");
         }
 
@@ -925,9 +957,9 @@ namespace Utsuru.UI
         #region Temporary Feedback / Toast
 
         /// <summary>
-        /// Displays a non-intrusive floating prototype toast message in the UI and logs to console.
+        /// Menampilkan pesan notifikasi toast melayang di layar sekaligus mencetaknya ke Console.
         /// </summary>
-        /// <param name="message">The status or prototype feedback message.</param>
+        /// <param name="message">Teks pesan status/error yang akan ditampilkan.</param>
         public void ShowTemporaryMessage(string message)
         {
             Debug.Log($"[Authentication UI]: {message}");
@@ -983,7 +1015,7 @@ namespace Utsuru.UI
         {
             if (toastRoot != null) return;
 
-            // Create a runtime toast overlay under Canvas if not explicitly assigned in inspector
+            // Buat overlay toast otomatis di bawah Canvas jika belum dipasang di Inspector.
             Canvas canvas = GetComponentInParent<Canvas>();
             if (canvas == null)
             {
@@ -1006,7 +1038,7 @@ namespace Utsuru.UI
             rt.sizeDelta = new Vector2(620f, 64f);
 
             Image bg = toastGO.AddComponent<Image>();
-            bg.color = new Color(0.18f, 0.12f, 0.08f, 0.92f); // Matches theme palette
+            bg.color = new Color(0.18f, 0.12f, 0.08f, 0.92f); // Menyesuaikan palet warna tema Utsuru
             bg.raycastTarget = false;
 
             GameObject textGO = new GameObject("ToastText", typeof(RectTransform));
@@ -1025,7 +1057,7 @@ namespace Utsuru.UI
             tmp.color = Color.white;
             tmp.raycastTarget = false;
 
-            // Try to assign font asset if available
+            // Coba pasangkan aset font TMP jika tersedia di memori.
             TMP_FontAsset font = Resources.FindObjectsOfTypeAll<TMP_FontAsset>().Length > 0 ?
                 Resources.FindObjectsOfTypeAll<TMP_FontAsset>()[0] : null;
             if (font != null)

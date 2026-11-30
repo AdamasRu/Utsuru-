@@ -5,8 +5,8 @@ using TMPro;
 namespace Utsuru.UI
 {
     /// <summary>
-    /// Manages password visibility toggle between hidden (Eye-Slash) and visible (Eye).
-    /// Preserves input text without clearing or modifying it.
+    /// Mengatur tombol ikon mata untuk menampilkan atau menyembunyikan teks password di kotak input,
+    /// tanpa menghapus atau mengubah teks yang sudah diketik pemain.
     /// </summary>
     public class PasswordVisibilityToggle : MonoBehaviour
     {
@@ -28,12 +28,14 @@ namespace Utsuru.UI
         [SerializeField] private Sprite eyeHiddenSprite;
 
         [Header("State")]
+        // Status apakah password sedang terlihat (true) atau disembunyikan menjadi titik-titik (false).
         [SerializeField] private bool isPasswordVisible = false;
 
         public bool IsPasswordVisible => isPasswordVisible;
 
         private void Awake()
         {
+            // 1. Cari otomatis komponen InputField, Button, dan Image jika belum diisi di Inspector.
             if (passwordInputField == null)
             {
                 passwordInputField = GetComponentInParent<TMP_InputField>(true);
@@ -49,7 +51,7 @@ namespace Utsuru.UI
                 targetIconImage = GetComponent<Image>();
             }
 
-            // Ensure sprites are cached if not assigned
+            // 2. Muat sprite ikon mata (Eye / Eye-Slash) di Editor jika belum dipasang.
             if (eyeVisibleSprite == null)
             {
 #if UNITY_EDITOR
@@ -63,9 +65,7 @@ namespace Utsuru.UI
 #endif
             }
 
-            // Guard against duplicate listener registrations:
-            // If the button already has a persistent listener configured in the inspector,
-            // do NOT add another runtime listener.
+            // 3. Pasang listener klik tombol dengan pengaman agar tidak terdaftar ganda (jika sudah dipasang di Inspector).
             if (toggleButton != null)
             {
                 toggleButton.onClick.RemoveListener(TogglePasswordVisibility);
@@ -90,12 +90,12 @@ namespace Utsuru.UI
 
         private void OnEnable()
         {
-            // Reset to default hidden state whenever the panel or object becomes active
+            // Setiap kali panel dibuka ulang, kembalikan password ke kondisi tersembunyi (aman).
             SetPasswordVisibility(false);
         }
 
         /// <summary>
-        /// Toggles password visibility state.
+        /// Membalik status tampil/sembunyi password saat ikon mata diklik.
         /// </summary>
         public void TogglePasswordVisibility()
         {
@@ -103,16 +103,16 @@ namespace Utsuru.UI
         }
 
         /// <summary>
-        /// Sets the password visibility state explicitly.
+        /// Mengatur secara langsung apakah password ditampilkan polos (visible = true) atau disensor (visible = false).
         /// </summary>
-        /// <param name="visible">True to show plain text, False to mask as password.</param>
+        /// <param name="visible">True untuk menampilkan teks asli, False untuk menyensor sebagai password.</param>
         public void SetPasswordVisibility(bool visible)
         {
             isPasswordVisible = visible;
 
             if (passwordInputField != null)
             {
-                // Update both contentType and inputType without clearing or modifying text
+                // Ubah tipe input antara Standard (polos) dan Password (titik-titik), lalu refresh tampilan teksnya.
                 passwordInputField.contentType = visible ? TMP_InputField.ContentType.Standard : TMP_InputField.ContentType.Password;
                 passwordInputField.inputType = visible ? TMP_InputField.InputType.Standard : TMP_InputField.InputType.Password;
                 passwordInputField.ForceLabelUpdate();
@@ -120,7 +120,7 @@ namespace Utsuru.UI
 
             if (targetIconImage != null)
             {
-                // Hidden = Eye-Slash, Visible = Eye
+                // Tersembunyi = gambar Eye-Slash, Terlihat = gambar Eye.
                 Sprite targetSprite = visible ? eyeVisibleSprite : eyeHiddenSprite;
                 if (targetSprite != null)
                 {
@@ -130,6 +130,7 @@ namespace Utsuru.UI
         }
 
 #if UNITY_EDITOR
+        // Otomatis mengisi referensi komponen saat diedit di Unity Editor (dikecualikan saat build .exe).
         private void OnValidate()
         {
             if (passwordInputField == null)

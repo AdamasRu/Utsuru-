@@ -4,8 +4,15 @@ using Newtonsoft.Json;
 
 namespace Utsuru.Authentication.Models
 {
+    // File ini berisi cetakan objek (DTO = Data Transfer Object) untuk mengubah data C# <-> teks JSON saat berkomunikasi dengan Supabase.
+    // Keterangan sintaks yang berulang di seluruh file ini:
+    // - [JsonObject] = menandai class ini sebagai objek JSON.
+    // - [JsonProperty("nama_di_json")] = mencocokkan nama properti C# (PascalCase) dengan nama field JSON Supabase (snake_case).
+    // - "{ get; set; }" = properti standar yang nilainya boleh dibaca (get) dan diisi (set) secara otomatis.
+    // - "NullValueHandling = NullValueHandling.Ignore" = kalau nilainya null (kosong), jangan ikutsertakan ke dalam JSON.
+
     /// <summary>
-    /// Payload sent to Supabase Auth POST /auth/v1/signup.
+    /// Format data yang dikirim saat mendaftar akun baru (POST /auth/v1/signup).
     /// </summary>
     [JsonObject]
     public class SignUpRequest
@@ -21,8 +28,7 @@ namespace Utsuru.Authentication.Models
     }
 
     /// <summary>
-    /// User metadata stored in Supabase Auth user_metadata.
-    /// Stores the player's chosen username without requiring a separate profiles table yet.
+    /// Metadata tambahan pengguna yang disimpan di dalam user_metadata Supabase (berisi username).
     /// </summary>
     [JsonObject]
     public class SignUpData
@@ -32,9 +38,8 @@ namespace Utsuru.Authentication.Models
     }
 
     /// <summary>
-    /// Response payload from Supabase Auth POST /auth/v1/signup.
-    /// Handles both unconfirmed flow (returns SupabaseUser properties) and
-    /// auto-confirmed flow (returns session tokens and nested user).
+    /// Format balasan dari Supabase saat daftar akun baru (POST /auth/v1/signup).
+    /// Mewarisi SupabaseUser (: SupabaseUser) agar langsung memiliki properti id, email, dll.
     /// </summary>
     [JsonObject]
     public class SignUpResponse : SupabaseUser
@@ -55,18 +60,21 @@ namespace Utsuru.Authentication.Models
         public SupabaseUser NestedUser { get; set; }
 
         /// <summary>
-        /// Resolved user object regardless of whether Supabase returned root user or nested user.
+        /// Mengambil objek user yang benar, baik yang berada di dalam 'user' maupun langsung di root JSON.
+        /// Tanda "=>" artinya: kalau dibaca, langsung kembalikan NestedUser;
+        /// Tanda "??" artinya: kalau NestedUser kosong (null), pakai "this" (objek SignUpResponse ini sendiri).
         /// </summary>
         public SupabaseUser ResolvedUser => NestedUser ?? this;
 
         /// <summary>
-        /// True if email confirmation is required (no access token was issued).
+        /// Bernilai true jika pemain masih wajib verifikasi email (AccessToken masih kosong).
+        /// Tanda "=>" mengembalikan hasil pengecekan string.IsNullOrEmpty(AccessToken).
         /// </summary>
         public bool IsConfirmationRequired => string.IsNullOrEmpty(AccessToken);
     }
 
     /// <summary>
-    /// Payload sent to Supabase Auth POST /auth/v1/resend.
+    /// Format data yang dikirim untuk kirim ulang email verifikasi (POST /auth/v1/resend).
     /// </summary>
     [JsonObject]
     public class ResendVerificationRequest
@@ -79,8 +87,7 @@ namespace Utsuru.Authentication.Models
     }
 
     /// <summary>
-    /// Payload sent to Supabase Auth POST /auth/v1/recover.
-    /// Initiates email password recovery.
+    /// Format data yang dikirim saat meminta kode reset password (POST /auth/v1/recover).
     /// </summary>
     [JsonObject]
     public class PasswordRecoveryRequest
@@ -90,8 +97,7 @@ namespace Utsuru.Authentication.Models
     }
 
     /// <summary>
-    /// Payload sent to Supabase Auth POST /auth/v1/verify.
-    /// Used for verifying OTP recovery code or token.
+    /// Format data yang dikirim untuk memverifikasi kode OTP reset password (POST /auth/v1/verify).
     /// </summary>
     [JsonObject]
     public class VerifyOtpRequest
@@ -107,8 +113,7 @@ namespace Utsuru.Authentication.Models
     }
 
     /// <summary>
-    /// Payload sent to Supabase Auth PUT /auth/v1/user.
-    /// Updates the authenticated user's password.
+    /// Format data yang dikirim saat menyimpan password baru (PUT /auth/v1/user).
     /// </summary>
     [JsonObject]
     public class UpdateUserPasswordRequest
@@ -118,7 +123,7 @@ namespace Utsuru.Authentication.Models
     }
 
     /// <summary>
-    /// Payload sent to Supabase Auth POST /auth/v1/token?grant_type=password.
+    /// Format data yang dikirim saat login memakai email dan password (POST /auth/v1/token?grant_type=password).
     /// </summary>
     [JsonObject]
     public class LoginRequest
@@ -131,8 +136,8 @@ namespace Utsuru.Authentication.Models
     }
 
     /// <summary>
-    /// Response payload returned by Supabase Auth upon successful login (POST /auth/v1/token?grant_type=password).
-    /// Contains JWT access token, refresh token, expiry, and user data.
+    /// Format balasan dari Supabase ketika Login (atau Verifikasi OTP) berhasil.
+    /// Berisi JWT access_token, refresh_token, masa berlaku token, dan data user.
     /// </summary>
     [JsonObject]
     public class SupabaseLoginResponse
@@ -157,7 +162,7 @@ namespace Utsuru.Authentication.Models
     }
 
     /// <summary>
-    /// Supabase user object returned upon successful registration, login, or query.
+    /// Representasi data user yang dikembalikan oleh Supabase Auth.
     /// </summary>
     [JsonObject]
     public class SupabaseUser
@@ -199,7 +204,8 @@ namespace Utsuru.Authentication.Models
         public bool IsAnonymous { get; set; }
 
         /// <summary>
-        /// Gets the username from user_metadata if available.
+        /// Mengambil nama username dari dalam kamus user_metadata jika tersedia.
+        /// TryGetValue("username", out object val) = coba cari kunci "username"; kalau ketemu, titip hasilnya ke variabel val.
         /// </summary>
         public string GetUsername()
         {
@@ -211,13 +217,14 @@ namespace Utsuru.Authentication.Models
         }
 
         /// <summary>
-        /// Indicates whether the user's email has been confirmed.
+        /// Mengecek apakah email akun ini sudah diverifikasi.
+        /// Tanda "=>" mengembalikan true jika EmailConfirmedAt TIDAK kosong (!) ATAU (||) ConfirmedAt TIDAK kosong (!).
         /// </summary>
         public bool IsEmailConfirmed => !string.IsNullOrEmpty(EmailConfirmedAt) || !string.IsNullOrEmpty(ConfirmedAt);
     }
 
     /// <summary>
-    /// Linked identity record for a Supabase user.
+    /// Data identitas login tertaut milik akun Supabase (dipakai untuk mendeteksi akun ganda saat Sign Up).
     /// </summary>
     [JsonObject]
     public class SupabaseUserIdentity
@@ -242,14 +249,12 @@ namespace Utsuru.Authentication.Models
     }
 
     /// <summary>
-    /// In-memory runtime authentication session model.
-    /// Exists strictly in application memory during Phase A3.
-    /// Persists across scene transitions (e.g. LoginPage -> HomeScreen).
-    /// Never stored to PlayerPrefs, plain text, or disk.
-    /// Tokens are strictly excluded from ToString() and logs.
+    /// Model sesi autentikasi aktif yang disimpan di RAM (bersifat read-only setelah dibuat).
+    /// Menimpa (override) ToString() agar token rahasia tidak pernah ikut tercetak ke log console.
     /// </summary>
     public class AuthSession
     {
+        // Properti cuma punya 'get' (tanpa 'set'): nilainya terkunci aman setelah objek dibuat (Enkapsulasi).
         public string UserId { get; }
         public string Email { get; }
         public string Username { get; }
@@ -259,6 +264,8 @@ namespace Utsuru.Authentication.Models
         public string TokenType { get; }
         public DateTime AuthenticatedAt { get; }
 
+        // Constructor utama: fungsi khusus yang otomatis jalan saat menulis "new AuthSession(...)".
+        // Tanda "??" artinya: kalau parameter yang dikirim kosong (null), ganti dengan nilai cadangan di kanannya.
         public AuthSession(string userId, string email, string username, string accessToken, string refreshToken, int expiresIn, string tokenType, DateTime authenticatedAt)
         {
             UserId = userId ?? string.Empty;
@@ -271,23 +278,27 @@ namespace Utsuru.Authentication.Models
             AuthenticatedAt = authenticatedAt;
         }
 
+        // Constructor overload (Polymorphism): versi tanpa parameter username.
+        // ": this(...)" artinya meneruskan langsung ke constructor utama di atas dengan username diisi string kosong.
         public AuthSession(string userId, string email, string accessToken, string refreshToken, int expiresIn, string tokenType, DateTime authenticatedAt)
             : this(userId, email, string.Empty, accessToken, refreshToken, expiresIn, tokenType, authenticatedAt)
         {
         }
 
         /// <summary>
-        /// Gets whether the current in-memory access token is expired based on AuthenticatedAt and ExpiresIn.
+        /// Mengecek apakah access token di RAM saat ini sudah kedaluwarsa.
+        /// Tanda "=>" langsung membandingkan waktu UTC sekarang dengan waktu login + masa berlaku (ExpiresIn detik).
         /// </summary>
         public bool IsExpired => DateTime.UtcNow >= AuthenticatedAt.AddSeconds(ExpiresIn);
 
         /// <summary>
-        /// Gets the calculated expiration time in UTC.
+        /// Menghitung waktu kedaluwarsa token dalam zona waktu UTC (tanda "=>" = langsung kembalikan hasil penjumlahan waktu).
         /// </summary>
         public DateTime ExpiresAtUtc => AuthenticatedAt.AddSeconds(ExpiresIn);
 
         /// <summary>
-        /// Explicitly sanitizes string representation so tokens are never exposed in logs or UI inspector.
+        /// Meng-override (menimpa) ToString() bawaan C# (prinsip OOP: Polymorphism)
+        /// agar AccessToken dan RefreshToken TIDAK PERNAH bocor ke log bila objek ini dicetak.
         /// </summary>
         public override string ToString()
         {
@@ -296,7 +307,7 @@ namespace Utsuru.Authentication.Models
     }
 
     /// <summary>
-    /// Result wrapper returned by AuthManager operations to provide safe, clean outcome data to the UI.
+    /// Pembungkus hasil operasi AuthManager (sukses/gagal, pesan error, user, session) yang rapi untuk dipakai oleh lapisan UI.
     /// </summary>
     public class AuthResult
     {
@@ -327,12 +338,16 @@ namespace Utsuru.Authentication.Models
             IsEmailConfirmationRequired = isEmailConfirmationRequired;
         }
 
+        // Helper static: tanda "=>" artinya langsung membuat dan mengembalikan objek AuthResult baru.
+        // Membuat hasil Sukses tanpa session (misalnya setelah Sign Up atau Reset Password).
         public static AuthResult Success(SupabaseUser user, bool emailConfirmationRequired = true) =>
             new AuthResult(true, 200, null, null, user, null, emailConfirmationRequired);
 
+        // Helper static: membuat hasil Sukses beserta AuthSession aktif (dipakai setelah Login berhasil).
         public static AuthResult Success(SupabaseUser user, AuthSession session, bool emailConfirmationRequired = false) =>
             new AuthResult(true, 200, null, null, user, session, emailConfirmationRequired);
 
+        // Helper static: membuat hasil Gagal beserta kode HTTP dan pesan error yang aman ditampilkan ke pemain.
         public static AuthResult Failure(int statusCode, string errorMessage, string errorCode = null) =>
             new AuthResult(false, statusCode, errorMessage, errorCode, null, null, false);
     }
