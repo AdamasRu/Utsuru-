@@ -1,9 +1,14 @@
+// Mengimpor System, IEnumerator, dan List<T>
 using System;
 using System.Collections;
 using System.Collections.Generic;
+// Mengimpor TextMeshPro (TMP_Text)
 using TMPro;
+// Mengimpor tipe inti Unity (MonoBehaviour, CanvasGroup, Color, Mathf, Time)
 using UnityEngine;
+// Mengimpor komponen UI Unity (Button, Image)
 using UnityEngine.UI;
+// Mengimpor sistem Store (StoreThemeManager, StoreThemeDefinition, StoreUIController, StoreThemeCatalog)
 using Utsuru.Store;
 
 namespace Utsuru.DictionaryUI
@@ -18,10 +23,13 @@ namespace Utsuru.DictionaryUI
     public class DictionaryThemeSpreadUI : MonoBehaviour
     {
         [Header("Referensi Sistem")]
+        // Referensi ke penerap sampul buku untuk live preview & crossfade saat geser slide
         [SerializeField] private DictionaryThemeApplier themeApplier;
+        // Referensi ke induk BookSpread agar bisa sinkronkan tombol panah kiri/kanan buku
         [SerializeField] private DictionaryBookSpreadUI bookSpread;
 
         [Header("Halaman & Animasi Fade")]
+        // Halaman kiri (dibiarkan bersih agar sampul terlihat), halaman kanan (kontrol tema), & CanvasGroup untuk efek fade
         [SerializeField] private GameObject leftPageRoot;
         [SerializeField] private GameObject rightPageRoot;
         [SerializeField] private CanvasGroup rightPageCanvasGroup;
@@ -29,19 +37,28 @@ namespace Utsuru.DictionaryUI
         [SerializeField] private float fadeInDuration = 0.22f;
 
         [Header("Konten Halaman Kanan")]
+        // Teks nama tema & nomor slide (misal "Theme 1 / 6")
         [SerializeField] private TMP_Text themeNameHeaderText;
         [SerializeField] private TMP_Text slideSubtitleText;
+        // Tombol aksi utama yang berubah sesuai status tema: "Apply" / "Applied" / "Locked"
         [SerializeField] private Button statusActionButton;
         [SerializeField] private Image statusActionButtonBg;
         [SerializeField] private TMP_Text statusActionButtonText;
+        // Tombol pintasan untuk langsung membuka Theme Store jika tema pada slide ini belum dimiliki
         [SerializeField] private Button storeHintButton;
         [SerializeField] private TMP_Text storeHintButtonText;
+        // Teks pemberitahuan status setelah menekan Apply atau jika Store tidak tersedia
         [SerializeField] private TMP_Text statusNoticeText;
 
+        // Referensi ke StoreThemeManager (Dev 5) yang menyimpan daftar tema, kepemilikan, & tema aktif
         private StoreThemeManager themeManager;
+        // Indeks slide tema yang sedang dilihat saat ini (0 = Plain, 1..5 = tema berbayar)
         private int currentSlideIndex = 0;
+        // Penanda apakah animasi pergantian slide sedang berjalan
         private bool isFading = false;
+        // Mencegah ResetAndEnterFirstSlide dijalankan dua kali pada frame yang sama (OnEnable + Refresh)
         private int lastEnterFrame = -1;
+        // Pegangan coroutine FadeSlideRoutine yang sedang berjalan
         private Coroutine fadeCoroutine;
 
         // Warna tombol status selaras dengan desain Store
@@ -53,16 +70,19 @@ namespace Utsuru.DictionaryUI
         private static readonly Color DarkBrownTextColor = new Color(0.373f, 0.224f, 0.137f, 1f);
         private static readonly Color LockedTextColor = new Color(0.45f, 0.36f, 0.30f, 1f);
 
+        // Properti baca-saja untuk status slide & batasan navigasi panah kiri/kanan
         public int CurrentSlideIndex => currentSlideIndex;
         public int TotalSlides => themeManager != null ? themeManager.AllThemes.Count : StoreThemeCatalog.All.Count;
         public bool CanGoPrevious => currentSlideIndex > 0 && !isFading;
         public bool CanGoNext => currentSlideIndex < TotalSlides - 1 && !isFading;
 
+        // Dipanggil sekali saat objek diinisialisasi
         private void Awake()
         {
             if (bookSpread == null)
                 bookSpread = GetComponentInParent<DictionaryBookSpreadUI>();
 
+            // Pasang listener tombol pintasan menuju Store
             if (storeHintButton != null)
             {
                 storeHintButton.onClick.RemoveAllListeners();
@@ -70,12 +90,14 @@ namespace Utsuru.DictionaryUI
             }
         }
 
+        // Dipanggil setiap kali tab Theme dibuka -> ikat manager dan selalu masuk mulai dari slide pertama
         private void OnEnable()
         {
             EnsureBound();
             ResetAndEnterFirstSlide();
         }
 
+        // Dipanggil saat tab Theme ditutup / pindah tab -> hentikan fade & kembalikan sampul ke tema aktif sebenarnya
         private void OnDisable()
         {
             if (fadeCoroutine != null)
@@ -95,6 +117,7 @@ namespace Utsuru.DictionaryUI
             }
         }
 
+        // Dipanggil saat objek dihancurkan -> lepas event listener dari StoreThemeManager
         private void OnDestroy()
         {
             if (themeManager != null)
@@ -104,6 +127,7 @@ namespace Utsuru.DictionaryUI
             }
         }
 
+        // Menyuntikkan referensi UI secara programatik jika dibutuhkan (misal dari UI builder)
         public void ConfigureReferences(
             DictionaryThemeApplier applier,
             DictionaryBookSpreadUI spread,
@@ -140,6 +164,7 @@ namespace Utsuru.DictionaryUI
             }
         }
 
+        // Memastikan koneksi ke StoreThemeManager (Dev 5), DictionaryThemeApplier, bookSpread, dan CanvasGroup siap
         private void EnsureBound()
         {
             if (themeManager == null)
@@ -147,6 +172,7 @@ namespace Utsuru.DictionaryUI
                 themeManager = StoreThemeManager.EnsureInstance();
                 if (themeManager != null)
                 {
+                    // Unsubscribe dulu (-=) sebelum subscribe (+=) agar tidak dobel
                     themeManager.OnThemesUpdated -= HandleThemesUpdated;
                     themeManager.OnThemesUpdated += HandleThemesUpdated;
                     themeManager.OnActiveThemeChanged -= HandleThemeChanged;
@@ -172,24 +198,29 @@ namespace Utsuru.DictionaryUI
             }
         }
 
+        // Callback otomatis saat pemain membeli tema baru di Store
         private void HandleThemesUpdated()
         {
             RefreshCurrentSlideVisual(applyBookPreview: gameObject.activeInHierarchy);
         }
 
+        // Callback otomatis saat tema aktif berubah
         private void HandleThemeChanged(string _)
         {
             RefreshCurrentSlideVisual(applyBookPreview: gameObject.activeInHierarchy);
         }
 
+        // Dipanggil oleh DictionaryBookSpreadUI.Refresh() saat masuk ke tab Theme
         public void Refresh()
         {
             EnsureBound();
             ResetAndEnterFirstSlide();
         }
 
+        // Mereset posisi ke slide pertama (index 0) maksimal sekali per frame
         private void ResetAndEnterFirstSlide()
         {
+            // Hindari eksekusi ganda jika OnEnable() dan Refresh() terpanggil pada frame yang sama
             if (Application.isPlaying && lastEnterFrame == Time.frameCount)
                 return;
             lastEnterFrame = Time.frameCount;
@@ -208,18 +239,21 @@ namespace Utsuru.DictionaryUI
             RefreshCurrentSlideVisual(applyBookPreview: true);
         }
 
+        // Geser mundur 1 slide tema (dipanggil oleh DictionaryBookSpreadUI.PreviousSpread)
         public void PreviousSpread()
         {
             if (!CanGoPrevious) return;
             SwitchSlide(currentSlideIndex - 1);
         }
 
+        // Geser maju 1 slide tema (dipanggil oleh DictionaryBookSpreadUI.NextSpread)
         public void NextSpread()
         {
             if (!CanGoNext) return;
             SwitchSlide(currentSlideIndex + 1);
         }
 
+        // Memulai transisi perpindahan ke slide targetIndex (pakai animasi fade jika aktif, atau instan jika tidak)
         private void SwitchSlide(int targetIndex)
         {
             int total = TotalSlides;
@@ -239,6 +273,7 @@ namespace Utsuru.DictionaryUI
             }
         }
 
+        // Coroutine transisi halaman kanan (fade-out -> ganti data slide -> fade-in) sekaligus crossfade sampul buku
         private IEnumerator FadeSlideRoutine(int targetIndex)
         {
             isFading = true;
@@ -255,6 +290,7 @@ namespace Utsuru.DictionaryUI
             float elapsed = 0f;
             while (elapsed < fadeOutDuration)
             {
+                // Memakai unscaledDeltaTime karena Kamus berjalan saat Time.timeScale = 0f
                 elapsed += Time.unscaledDeltaTime;
                 float t = Mathf.Clamp01(elapsed / fadeOutDuration);
                 if (rightPageCanvasGroup != null)
@@ -287,6 +323,7 @@ namespace Utsuru.DictionaryUI
             UpdateNavigationButtons();
         }
 
+        // Memperbarui seluruh teks, tombol status (Apply/Applied/Locked), tombol Store, dan preview sampul untuk slide aktif
         private void RefreshCurrentSlideVisual(bool applyBookPreview)
         {
             EnsureBound();
@@ -298,6 +335,7 @@ namespace Utsuru.DictionaryUI
             currentSlideIndex = Mathf.Clamp(currentSlideIndex, 0, all.Count - 1);
             StoreThemeDefinition def = all[currentSlideIndex];
 
+            // Cek ke StoreThemeManager (Dev 5) apakah tema ini sudah dibeli & apakah sedang terpasang aktif
             bool isOwned = themeManager.IsOwned(def.id);
             bool isApplied = themeManager.IsApplied(def.id);
 
@@ -324,6 +362,7 @@ namespace Utsuru.DictionaryUI
                 statusActionButton.onClick.RemoveAllListeners();
                 string targetId = def.id;
 
+                // Kondisi A: Sudah terpasang aktif -> tombol mati bertuliskan "Applied" (hijau)
                 if (isApplied)
                 {
                     statusActionButton.interactable = false;
@@ -334,6 +373,7 @@ namespace Utsuru.DictionaryUI
                         statusActionButtonText.color = AppliedTextColor;
                     }
                 }
+                // Kondisi B: Sudah dibeli tapi belum dipasang -> tombol aktif "Apply", bisa diklik untuk memasang
                 else if (isOwned)
                 {
                     statusActionButton.interactable = true;
@@ -345,6 +385,7 @@ namespace Utsuru.DictionaryUI
                     }
                     statusActionButton.onClick.AddListener(() => OnApplyClicked(targetId));
                 }
+                // Kondisi C: Belum dibeli -> tombol mati bertuliskan "Locked"
                 else
                 {
                     statusActionButton.interactable = false;
@@ -370,6 +411,7 @@ namespace Utsuru.DictionaryUI
             UpdateNavigationButtons();
         }
 
+        // Melaporkan status tombol panah kiri/kanan ke DictionaryBookSpreadUI
         public void UpdateNavigationButtons()
         {
             if (bookSpread != null)
@@ -378,6 +420,7 @@ namespace Utsuru.DictionaryUI
             }
         }
 
+        // Dipanggil saat tombol "Apply" diklik -> simpan tema aktif baru ke StoreThemeManager (Dev 5)
         private void OnApplyClicked(string themeId)
         {
             EnsureBound();
@@ -394,6 +437,7 @@ namespace Utsuru.DictionaryUI
             RefreshCurrentSlideVisual(applyBookPreview: true);
         }
 
+        // Pintasan dari dalam tab Theme untuk langsung menutup buku Kamus dan membuka StoreUIController (Dev 5)
         private void OpenStoreFromDictionary()
         {
             var dict = FindFirstObjectByType<DictionaryUIController>();
@@ -401,6 +445,7 @@ namespace Utsuru.DictionaryUI
 
             if (store != null)
             {
+                // Tutup Kamus dulu jika sedang terbuka (DictionaryUIController.Close tidak akan unpause karena Store terbuka)
                 if (dict != null && dict.IsOpen)
                 {
                     dict.Close();

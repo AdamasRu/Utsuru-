@@ -1,8 +1,14 @@
+// Mengimpor Action<T1, T2> untuk callback ke DictionaryBookSpreadUI
 using System;
+// Mengimpor IEnumerator untuk animasi Flip 3D (Coroutine)
 using System.Collections;
+// Mengimpor TextMeshPro untuk label kanji, romaji/arti, dan kalimat contoh
 using TMPro;
+// Mengimpor tipe inti Unity (MonoBehaviour, RectTransform, Quaternion, Color, Mathf)
 using UnityEngine;
+// Mengimpor komponen UI Unity (Image, RawImage, Button, LayoutRebuilder)
 using UnityEngine.UI;
+// Mengimpor PhotoRecord & ObjectInfo
 using Utsuru.Capture;
 
 namespace Utsuru.DictionaryUI
@@ -15,26 +21,37 @@ namespace Utsuru.DictionaryUI
     public class DictionaryPolaroidCardUI : MonoBehaviour
     {
         [Header("Container & Flip")]
+        // Wadah utama kartu yang diputar (rotasi sumbu Y) & di-scale saat animasi
         [SerializeField] private RectTransform cardContainer;
+        // Mengontrol transparansi (alpha) kartu saat animasi domino pindah halaman
         [SerializeField] private CanvasGroup cardCanvasGroup;
+        // Sisi depan (foto + kata) dan sisi belakang (contoh kalimat)
         [SerializeField] private GameObject frontFace;
         [SerializeField] private GameObject backFace;
+        // Tombol tak terlihat pada sisi depan & belakang untuk memicu flip saat kartu diklik
         [SerializeField] private Button frontClickButton;
         [SerializeField] private Button backClickButton;
         [SerializeField] private Button cardClickButton; // Fallback jika frontClickButton belum di-assign
+        // Durasi total animasi flip 180 derajat (detik)
         [SerializeField] private float flipDuration = 0.22f;
 
         [Header("Elemen Depan (Front)")]
+        // Selotip warna-warni (washi tape) di atas foto
         [SerializeField] private Image tapeImage;
+        // Komponen RawImage untuk menampilkan Texture2D hasil foto PNG
         [SerializeField] private RawImage photoImage;
+        // Teks kata Jepang + furigana/kana di sisi depan
         [SerializeField] private TextMeshProUGUI kanjiLabel;
+        // Teks romaji + arti bahasa Inggris di sisi depan
         [SerializeField] private TextMeshProUGUI meaningLabel;
+        // Tombol & ikon status Like (hati) dan Favorite (bintang)
         [SerializeField] private Button likeButton;
         [SerializeField] private Image likeIcon;
         [SerializeField] private Button favoriteButton;
         [SerializeField] private Image favoriteIcon;
 
         [Header("Sprite State Like & Favorite")]
+        // Gambar ikon saat kondisi mati (Off) dan menyala (On)
         [SerializeField] private Sprite likeOffSprite;
         [SerializeField] private Sprite likeOnSprite;
         [SerializeField] private Sprite favoriteOffSprite;
@@ -45,15 +62,21 @@ namespace Utsuru.DictionaryUI
         [SerializeField] private TextMeshProUGUI backSentenceJapanese;
         [SerializeField] private TextMeshProUGUI backSentenceEnglish;
 
+        // Data foto dan kosakata yang sedang ditampilkan pada kartu ini
         private PhotoRecord currentRecord;
         private ObjectInfo currentInfo;
+        // Callback (alamat lapor balik) ke DictionaryBookSpreadUI saat Like/Favorite diklik
         private Action<PhotoRecord, bool> onLikeChanged;
         private Action<PhotoRecord, bool> onFavoriteChanged;
 
+        // Status apakah kartu sedang menghadap sisi belakang (true) atau sisi depan (false)
         private bool isFlippedBack = false;
+        // Penjaga agar klik ganda tidak memulai animasi flip kedua saat masih berputar
         private bool isFlipping = false;
+        // Pegangan coroutine FlipRoutine yang sedang berjalan
         private Coroutine flipCoroutine;
 
+        // Palet 5 warna washi tape yang dipilih bergantian berdasarkan indeks slot
         private static readonly Color[] TapeColors = new Color[]
         {
             new Color(1f, 0.72f, 0.78f, 0.9f), // Pink
@@ -63,8 +86,10 @@ namespace Utsuru.DictionaryUI
             new Color(0.72f, 0.94f, 0.8f, 0.9f)  // Mint
         };
 
+        // Dipanggil sekali saat objek kartu diinisialisasi
         private void Awake()
         {
+            // Pasang listener klik kartu pada sisi depan, sisi belakang, Like, dan Favorite
             var frontBtn = frontClickButton != null ? frontClickButton : cardClickButton;
             if (frontBtn != null)
                 frontBtn.onClick.AddListener(OnCardClicked);
@@ -85,6 +110,7 @@ namespace Utsuru.DictionaryUI
                 backFace.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
             }
 
+            // Pastikan CanvasGroup tersedia untuk animasi fade domino; tambahkan otomatis jika belum ada
             if (cardCanvasGroup == null)
             {
                 if (cardContainer != null)
@@ -100,6 +126,7 @@ namespace Utsuru.DictionaryUI
                 }
             }
 
+            // Pastikan kartu selalu mulai menghadap depan dengan visual penuh
             ResetFlip(instant: true);
             ResetVisualState();
         }
@@ -137,15 +164,18 @@ namespace Utsuru.DictionaryUI
             Action<PhotoRecord, bool> onLikeCallback, 
             Action<PhotoRecord, bool> onFavoriteCallback)
         {
+            // Simpan referensi data dan callback ke field internal kartu
             currentRecord = record;
             currentInfo = info;
             onLikeChanged = onLikeCallback;
             onFavoriteChanged = onFavoriteCallback;
 
+            // Nyalakan kartu & pastikan selalu dimulai dari sisi depan (tidak sisa terbalik dari halaman sebelumnya)
             gameObject.SetActive(true);
             ResetFlip(instant: true);
 
             // 1. Variasi warna washi tape berdasarkan indeks slot
+            // Operator modulo (%) membuat urutan indeks 0..7 berulang rapi dalam 5 warna TapeColors
             if (tapeImage != null)
             {
                 tapeImage.color = TapeColors[slotIndex % TapeColors.Length];
@@ -219,6 +249,7 @@ namespace Utsuru.DictionaryUI
                     if (flipHint != null) flipHint.gameObject.SetActive(false);
                 }
 
+                // Pisahkan string exampleSentence menjadi bagian kalimat Jepang (jpPart) dan terjemahan/romaji (enPart)
                 SplitExampleSentence(v.exampleSentence, v.romaji, v.translation, out string jpPart, out string enPart);
 
                 if (backSentenceJapanese != null)
@@ -252,6 +283,7 @@ namespace Utsuru.DictionaryUI
                     backSentenceEnglish.gameObject.SetActive(!string.IsNullOrEmpty(enPart));
                 }
 
+                // Paksa LayoutGroup menyusun ulang tinggi/posisi teks kalimat secara langsung
                 if (backSentenceJapanese != null && backSentenceJapanese.transform.parent is RectTransform sentRt)
                 {
                     LayoutRebuilder.ForceRebuildLayoutImmediate(sentRt);
@@ -259,6 +291,7 @@ namespace Utsuru.DictionaryUI
             }
             else
             {
+                // Cadangan bila data vocabulary tidak ditemukan di database
                 if (kanjiLabel != null)
                 {
                     kanjiLabel.color = new Color(0.12f, 0.10f, 0.10f, 1f);
@@ -288,24 +321,29 @@ namespace Utsuru.DictionaryUI
             gameObject.SetActive(false);
         }
 
+        // Dipanggil saat tombol ikon hati (Like) pada kartu diklik
         private void OnLikeClicked()
         {
             if (currentRecord == null) return;
+            // Balik nilai boolean saat ini (true <-> false), perbarui ikon, lalu lapor ke DictionaryBookSpreadUI
             bool newLiked = !currentRecord.isLiked;
             currentRecord.isLiked = newLiked;
             UpdateLikeVisual(newLiked);
             onLikeChanged?.Invoke(currentRecord, newLiked);
         }
 
+        // Dipanggil saat tombol ikon bintang (Favorite) pada kartu diklik
         private void OnFavoriteClicked()
         {
             if (currentRecord == null) return;
+            // Balik nilai boolean saat ini (true <-> false), perbarui ikon, lalu lapor ke DictionaryBookSpreadUI
             bool newFav = !currentRecord.isFavorite;
             currentRecord.isFavorite = newFav;
             UpdateFavoriteVisual(newFav);
             onFavoriteChanged?.Invoke(currentRecord, newFav);
         }
 
+        // Mengganti sprite ikon hati sesuai status isLiked
         private void UpdateLikeVisual(bool isLiked)
         {
             if (likeIcon != null)
@@ -314,6 +352,7 @@ namespace Utsuru.DictionaryUI
             }
         }
 
+        // Mengganti sprite ikon bintang sesuai status isFav
         private void UpdateFavoriteVisual(bool isFav)
         {
             if (favoriteIcon != null)
@@ -322,8 +361,10 @@ namespace Utsuru.DictionaryUI
             }
         }
 
+        // Memecah teks exampleSentence (biasanya dipisahkan baris baru '\n') menjadi kalimat Jepang & terjemahan
         private static void SplitExampleSentence(string raw, string romaji, string translation, out string jpPart, out string enPart)
         {
+            // Jika contoh kalimat kosong, tampilkan placeholder Jepang & fallback romaji/arti
             if (string.IsNullOrWhiteSpace(raw))
             {
                 jpPart = "「例文準備中」";
@@ -335,16 +376,19 @@ namespace Utsuru.DictionaryUI
                 return;
             }
 
+            // Samakan format newline Windows (\r\n) ke \n lalu cari baris baru pertama
             string normalized = raw.Replace("\r\n", "\n").Trim();
             int newlineIdx = normalized.IndexOf('\n');
             if (newlineIdx >= 0)
             {
+                // Baris pertama = kalimat Jepang, sisa setelah '\n' = terjemahan/romaji
                 jpPart = normalized.Substring(0, newlineIdx).Trim();
                 enPart = normalized.Substring(newlineIdx + 1).Trim();
                 if (string.IsNullOrEmpty(jpPart)) jpPart = "「例文準備中」";
                 return;
             }
 
+            // Jika tidak ada baris baru, seluruh raw dianggap kalimat Jepang dan enPart diambil dari romaji + translation
             jpPart = normalized;
             string r = string.IsNullOrWhiteSpace(romaji) ? "" : romaji.Trim().ToLowerInvariant();
             string m = string.IsNullOrWhiteSpace(translation) ? "" : translation.Trim();
@@ -353,6 +397,8 @@ namespace Utsuru.DictionaryUI
                 : m;
         }
 
+        // Mengatur uvRect pada RawImage agar foto di-crop simetris dari tengah (center-crop) tanpa tertarik/gepeng
+        // Dipakai juga oleh DictionaryQuizSpreadUI untuk frame foto soal kuis
         public static void ApplyAspectCropUV(RawImage rawImg, Texture tex)
         {
             if (rawImg == null || tex == null || tex.width <= 0 || tex.height <= 0)
@@ -361,21 +407,25 @@ namespace Utsuru.DictionaryUI
                 return;
             }
 
+            // Bandingkan rasio lebar/tinggi frame UI (targetAspect) dengan rasio gambar foto asli (texAspect)
             Rect r = rawImg.rectTransform.rect;
             float targetAspect = (r.width > 1f && r.height > 1f) ? (r.width / r.height) : (244f / 174f);
             float texAspect = (float)tex.width / tex.height;
 
+            // Jika rasio sudah hampir sama, tampilkan seluruh gambar penuh (0, 0, 1, 1)
             if (Mathf.Approximately(texAspect, targetAspect) || Mathf.Abs(texAspect - targetAspect) < 0.01f)
             {
                 rawImg.uvRect = new Rect(0f, 0f, 1f, 1f);
                 return;
             }
 
+            // Jika foto lebih lebar dari frame -> potong kiri & kanan secara simetris
             if (texAspect > targetAspect)
             {
                 float w = targetAspect / texAspect;
                 rawImg.uvRect = new Rect((1f - w) * 0.5f, 0f, w, 1f);
             }
+            // Jika foto lebih tinggi dari frame -> potong atas & bawah secara simetris
             else
             {
                 float h = texAspect / targetAspect;
@@ -383,6 +433,7 @@ namespace Utsuru.DictionaryUI
             }
         }
 
+        // Dipanggil saat pemain mengklik area kartu Polaroid untuk membalik sisi depan <-> belakang
         private void OnCardClicked()
         {
             // Abaikan klik HANYA selama animasi berputar sedang berlangsung
@@ -392,6 +443,7 @@ namespace Utsuru.DictionaryUI
             flipCoroutine = StartCoroutine(FlipRoutine(!isFlippedBack));
         }
 
+        // Mengembalikan kartu ke sisi depan (rotasi 0 derajat, frontFace aktif, backFace mati)
         public void ResetFlip(bool instant = false)
         {
             if (flipCoroutine != null)
@@ -412,6 +464,8 @@ namespace Utsuru.DictionaryUI
             if (backFace != null) backFace.SetActive(false);
         }
 
+        // Coroutine animasi Flip 3D 180 derajat:
+        // Tahap 1: Putar ke 90 derajat -> Tahap tengah: Tukar frontFace/backFace -> Tahap 2: Putar ke 180/0 derajat + membal
         private IEnumerator FlipRoutine(bool targetFlipped)
         {
             if (cardContainer == null) yield break;
@@ -428,6 +482,7 @@ namespace Utsuru.DictionaryUI
             // Tahap 1: Putar dari rotasi saat ini ke 90 derajat (kartu sedikit terangkat & mengecil ke 0.92x)
             while (elapsed < halfDur)
             {
+                // Pakai unscaledDeltaTime agar tetap mulus saat Time.timeScale = 0f
                 elapsed += Time.unscaledDeltaTime;
                 float t = Mathf.Clamp01(elapsed / halfDur);
                 float ease = t * t;
@@ -440,7 +495,7 @@ namespace Utsuru.DictionaryUI
                 yield return null;
             }
 
-            // Ganti wajah kartu tepat di sudut 90 derajat
+            // Ganti wajah kartu tepat di sudut 90 derajat (saat kartu tipis sejajar kamera, transisinya mulus tak terlihat)
             isFlippedBack = targetFlipped;
             if (frontFace != null) frontFace.SetActive(!isFlippedBack);
             if (backFace != null) backFace.SetActive(isFlippedBack);
@@ -468,6 +523,7 @@ namespace Utsuru.DictionaryUI
                 yield return null;
             }
 
+            // Pastikan posisi akhir pas tepat di endY & skala 1.0, lalu izinkan klik lagi
             cardContainer.localRotation = Quaternion.Euler(0f, endY, 0f);
             cardContainer.localScale = Vector3.one;
             flipCoroutine = null;

@@ -1,14 +1,20 @@
+// Mengimpor System, IEnumerator, List<T>, dan LINQ (OrderBy, Where, Take, FirstOrDefault, All)
 using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+// Mengimpor TextMeshPro untuk teks soal, pilihan jawaban, dan ringkasan skor
 using TMPro;
+// Mengimpor tipe inti Unity (MonoBehaviour, GameObject, Texture2D, RectTransform, Mathf, Time)
 using UnityEngine;
+// Mengimpor komponen UI Unity (Button, Image, RawImage, VerticalLayoutGroup, LayoutElement, LayoutRebuilder)
 using UnityEngine.UI;
+// Mengimpor sistem (DictionaryManager, PointRewardSystem, ObjectInfo, PhotoFileStore)
 using Utsuru.Capture;
 
 namespace Utsuru.DictionaryUI
 {
+    // Kelas pembungkus UI untuk 1 halaman soal kuis (1 halaman = 1 soal dengan 3 pilihan jawaban)
     [System.Serializable]
     public class QuizPageSlotUI
     {
@@ -39,6 +45,7 @@ namespace Utsuru.DictionaryUI
 
         [HideInInspector] public Vector3 originalScale = Vector3.one;
 
+        // Menyimpan referensi tiap elemen UI di dalam 1 halaman soal agar bisa dianimasikan domino berurutan
         public struct AnimSubItem
         {
             public RectTransform rect;
@@ -49,6 +56,7 @@ namespace Utsuru.DictionaryUI
         private readonly List<AnimSubItem> animSubItems = new List<AnimSubItem>();
         private bool isSubItemsCached = false;
 
+        // Mengumpulkan sub-elemen UI dari atas ke bawah ke animSubItems (dijalankan sekali lalu di-cache)
         public void CacheAnimSubItems()
         {
             if (isSubItemsCached) return;
@@ -76,6 +84,7 @@ namespace Utsuru.DictionaryUI
             isSubItemsCached = true;
         }
 
+        // Menambahkan 1 sub-objek UI ke daftar animSubItems (memastikan ada RectTransform & CanvasGroup)
         private void AddAnimSubItem(GameObject target)
         {
             if (target == null) return;
@@ -93,12 +102,14 @@ namespace Utsuru.DictionaryUI
             });
         }
 
+        // Mengambil daftar sub-item animasi (otomatis cache dulu jika belum)
         public List<AnimSubItem> GetAnimSubItems()
         {
             if (!isSubItemsCached) CacheAnimSubItems();
             return animSubItems;
         }
 
+        // Mengatur alpha & skala 1 sub-elemen tertentu pada halaman soal
         public void SetSubItemVisualState(int index, float alpha, float scaleMultiplier)
         {
             if (!isSubItemsCached) CacheAnimSubItems();
@@ -109,6 +120,7 @@ namespace Utsuru.DictionaryUI
             if (item.rect != null) item.rect.localScale = item.baseScale * scaleMultiplier;
         }
 
+        // Mengatur alpha & skala seluruh sub-elemen halaman soal sekaligus
         public void SetAllSubItemsVisualState(float alpha, float scaleMultiplier)
         {
             if (!isSubItemsCached) CacheAnimSubItems();
@@ -118,12 +130,14 @@ namespace Utsuru.DictionaryUI
             }
         }
 
+        // Mengatur alpha & skala container utama halaman soal
         public void SetVisualState(float alpha, float scale)
         {
             if (canvasGroup != null) canvasGroup.alpha = alpha;
             if (pageRect != null) pageRect.localScale = originalScale * scale;
         }
 
+        // Mengembalikan container utama & semua sub-item ke kondisi normal penuh
         public void ResetAllVisuals()
         {
             SetVisualState(1f, 1f);
@@ -139,20 +153,25 @@ namespace Utsuru.DictionaryUI
     public class DictionaryQuizSpreadUI : MonoBehaviour
     {
         [Header("Referensi Sistem")]
+        // Referensi ke pusat data foto/katalog & sistem poin milik Dev 2
         [SerializeField] private DictionaryManager dictionaryManager;
         [SerializeField] private PointRewardSystem pointRewardSystem;
+        // Referensi ke induk BookSpread untuk menyinkronkan tombol panah & nomor halaman
         [SerializeField] private DictionaryBookSpreadUI bookSpread;
 
         [Header("Root Sub-Tampilan")]
+        // 3 kondisi layar tab Quiz: soal aktif, terkunci (< 4 foto), dan ringkasan skor akhir
         [SerializeField] private GameObject activeQuizRoot;
         [SerializeField] private GameObject emptyStateRoot;
         [SerializeField] private GameObject resultSummaryRoot;
 
         [Header("Slot Halaman Kuis (2 Halaman Per Spread)")]
+        // Halaman kiri = soal ganjil (1, 3), Halaman kanan = soal genap (2, 4)
         [SerializeField] private QuizPageSlotUI leftPageSlot = new QuizPageSlotUI();
         [SerializeField] private QuizPageSlotUI rightPageSlot = new QuizPageSlotUI();
 
         [Header("Aset Sprite Kartu Pilihan")]
+        // Sprite status kartu pilihan jawaban: normal, benar (hijau), salah (merah)
         [SerializeField] private Sprite cardNormalSprite;
         [SerializeField] private Sprite cardCorrectSprite;
         [SerializeField] private Sprite cardWrongSprite;
@@ -179,6 +198,7 @@ namespace Utsuru.DictionaryUI
         [SerializeField] private float dominoPopInDuration = 0.22f;
 
         // Data Kuis Sesi Berjalan
+        // Model data internal untuk 1 soal kuis beserta 3 opsi pilihan & status jawabannya
         private class QuizQuestion
         {
             public ObjectInfo targetObject;
@@ -190,26 +210,35 @@ namespace Utsuru.DictionaryUI
             public bool isCorrect;
         }
 
+        // Konstanta inti aturan Quiz: minimal 4 kosakata ditemukan, 4 soal/sesi (2 spread), +10 poin per benar
         private const int MinDiscoveredRequired = 4;
         private const int QuestionsPerSession = 4; // 2 spread: Soal 1-2 & Soal 3-4
         private const int PointsPerCorrectAnswer = 10;
 
+        // Daftar soal pada sesi kuis yang sedang berjalan
         private readonly List<QuizQuestion> currentQuestions = new List<QuizQuestion>();
+        // Indeks spread kuis (0 = Soal 1-2, 1 = Soal 3-4)
         private int currentSpreadIndex = 0;
+        // Jumlah jawaban benar dalam 1 sesi
         private int correctAnswersCount = 0;
         private bool isDemoPracticeMode = false;
+        // Penanda agar navigasi tidak bertabrakan selama animasi domino berjalan
         private bool isPageTurning = false;
+        // Mencegah StartOrRefreshQuiz dijalankan ganda di frame yang sama (OnEnable + Refresh)
         private int lastRefreshFrame = -1;
         private Coroutine pageTurnCoroutine;
 
+        // Properti baca-saja untuk status navigasi Quiz
         public int CurrentSpreadIndex => currentSpreadIndex;
         public int TotalSpreads => Mathf.Max(1, Mathf.CeilToInt(currentQuestions.Count / 2f));
         public bool CanGoPrevious => currentSpreadIndex > 0 && !isPageTurning;
         public bool CanGoNext => currentSpreadIndex < TotalSpreads - 1 && !isPageTurning;
         public bool IsPageTurning => isPageTurning;
 
+        // Dipanggil sekali saat objek diinisialisasi
         private void Awake()
         {
+            // Cari referensi sistem otomatis jika belum diisi di Inspector
             if (dictionaryManager == null)
                 dictionaryManager = FindFirstObjectByType<DictionaryManager>();
             if (pointRewardSystem == null)
@@ -235,11 +264,13 @@ namespace Utsuru.DictionaryUI
                 demoPracticeButton.gameObject.SetActive(false);
         }
 
+        // Memasang event onClick ke 3 tombol jawaban pada 1 slot halaman soal
         private void SetupChoiceListeners(QuizPageSlotUI slot, bool isLeftPage)
         {
             if (slot.choiceButtons == null) return;
             for (int i = 0; i < slot.choiceButtons.Length; i++)
             {
+                // Salin i ke variabel lokal choiceIndex agar tiap tombol mengirim indeks opsinya masing-masing (0, 1, 2)
                 int choiceIndex = i;
                 if (slot.choiceButtons[i] != null)
                 {
@@ -248,12 +279,14 @@ namespace Utsuru.DictionaryUI
             }
         }
 
+        // Dipanggil setiap kali tab Quiz diaktifkan saat Play Mode -> evaluasi syarat & mulai/refresh kuis
         private void OnEnable()
         {
             if (!Application.isPlaying) return;
             StartOrRefreshQuiz();
         }
 
+        // Dipanggil saat tab Quiz dimatikan -> hentikan animasi & reset visual seluruh sub-item
         private void OnDisable()
         {
             if (pageTurnCoroutine != null)
@@ -266,6 +299,7 @@ namespace Utsuru.DictionaryUI
             rightPageSlot.ResetAllVisuals();
         }
 
+        // Pintu masuk utama Quiz: cek apakah pemain sudah menemukan minimal 4 kosakata atau masih terkunci
         public void StartOrRefreshQuiz()
         {
             // Hindari inisialisasi ganda di frame yang sama (misal OnEnable + Refresh dari DictionaryBookSpreadUI)
@@ -278,6 +312,7 @@ namespace Utsuru.DictionaryUI
 
             var discovered = GetDiscoveredObjects();
 
+            // Jika kosakata temuan < 4 (dan bukan mode demo), tampilkan layar terkunci (Empty State)
             if (discovered.Count < MinDiscoveredRequired && !isDemoPracticeMode)
             {
                 ShowEmptyState(discovered.Count);
@@ -288,6 +323,7 @@ namespace Utsuru.DictionaryUI
             }
         }
 
+        // Mengumpulkan semua objek katalog yang sudah ditemukan pemain (baik di DiscoveredObjectIds maupun DiscoveredVocabularyIds)
         private List<ObjectInfo> GetDiscoveredObjects()
         {
             var result = new List<ObjectInfo>();
@@ -310,6 +346,7 @@ namespace Utsuru.DictionaryUI
             return result;
         }
 
+        // Menampilkan halaman terkunci beserta teks progres temuan saat ini ("Discovered: X / 4 Required Vocabulary")
         private void ShowEmptyState(int currentCount)
         {
             ConfigureEmptyStateLayout();
@@ -324,6 +361,7 @@ namespace Utsuru.DictionaryUI
             }
         }
 
+        // Menyusun tata letak EmptyStateRoot secara terprogram agar kartu di halaman kiri & logo Utsuru di halaman kanan rapi
         private void ConfigureEmptyStateLayout()
         {
             if (emptyStateRoot == null) return;
@@ -466,6 +504,7 @@ namespace Utsuru.DictionaryUI
             }
         }
 
+        // Helper layouting elemen teks di dalam EmptyCard
         private static void ConfigureEmptyTextElement(Transform child, float maxWidth, float prefHeight, string overrideText)
         {
             if (child == null) return;
@@ -487,6 +526,7 @@ namespace Utsuru.DictionaryUI
             }
         }
 
+        // Mencari komponen Image logo Utsuru dari ResultSummaryRoot untuk disalin tata letaknya ke EmptyState
         private Image FindUtsuruLogoImage()
         {
             if (resultSummaryRoot == null) return null;
@@ -502,6 +542,7 @@ namespace Utsuru.DictionaryUI
             return null;
         }
 
+        // Cadangan mencari Sprite logo Utsuru di seluruh resource yang termuat
         private static Sprite FindFallbackUtsuruLogoSprite()
         {
             foreach (var spr in Resources.FindObjectsOfTypeAll<Sprite>())
@@ -514,11 +555,13 @@ namespace Utsuru.DictionaryUI
             return null;
         }
 
+        // Membuat sesi kuis baru: acak soal dari temuan pemain, tambah 2 pengecoh per soal, dan tampilkan spread pertama
         public void StartQuizSession()
         {
             if (dictionaryManager == null)
                 dictionaryManager = FindFirstObjectByType<DictionaryManager>();
 
+            // Katalog butuh minimal 3 entri agar bisa membuat 1 benar + 2 pengecoh
             var catalog = dictionaryManager.GetAllCatalogObjects();
             if (catalog == null || catalog.Count < 3)
             {
@@ -533,6 +576,7 @@ namespace Utsuru.DictionaryUI
                 return;
             }
 
+            // Acak urutan pool temuan lalu ambil maksimal QuestionsPerSession (4 soal, genap 2 per spread)
             currentQuestions.Clear();
             var shuffledPool = pool.OrderBy(_ => UnityEngine.Random.value).ToList();
             int questionCount = Mathf.Min(QuestionsPerSession, (shuffledPool.Count / 2) * 2);
@@ -562,13 +606,14 @@ namespace Utsuru.DictionaryUI
 
                 question.choices.AddRange(distractors);
 
-                // Acak urutan 3 pilihan
+                // Acak urutan 3 pilihan dan catat indeks jawaban yang benar setelah diacak
                 question.choices = question.choices.OrderBy(_ => UnityEngine.Random.value).ToList();
                 question.correctChoiceIndex = question.choices.IndexOf(target);
 
                 currentQuestions.Add(question);
             }
 
+            // Reset progres sesi dan tampilkan container kuis aktif
             currentSpreadIndex = 0;
             correctAnswersCount = 0;
 
@@ -585,6 +630,7 @@ namespace Utsuru.DictionaryUI
 
             DisplayCurrentSpread();
 
+            // Jalankan animasi pop-in domino pada halaman soal pertama jika aktif di Hierarchy
             if (gameObject.activeInHierarchy)
             {
                 pageTurnCoroutine = StartCoroutine(PlaySpreadPopInRoutine(forward: true));
@@ -596,6 +642,7 @@ namespace Utsuru.DictionaryUI
             }
         }
 
+        // Memuat foto PNG asli milik pemain dari disk berdasarkan objectId soal
         private Texture2D LoadPhotoForObject(string objectId)
         {
             if (dictionaryManager == null || dictionaryManager.Photos == null) return null;
@@ -607,6 +654,7 @@ namespace Utsuru.DictionaryUI
             return null;
         }
 
+        // Menampilkan 2 soal pada spread aktif (Halaman Kiri = indeks genap 0/2, Halaman Kanan = indeks ganjil 1/3)
         public void DisplayCurrentSpread()
         {
             int leftQuestionIdx = currentSpreadIndex * 2;
@@ -633,6 +681,7 @@ namespace Utsuru.DictionaryUI
             UpdateNavigationButtons();
         }
 
+        // Mengisi 1 slot halaman dengan foto, teks nomor soal, serta 3 kartu pilihan jawaban
         private void DisplayQuestionInSlot(QuizPageSlotUI slot, QuizQuestion q, int questionNumber, int totalQuestions)
         {
             if (slot.pageRoot != null) slot.pageRoot.SetActive(true);
@@ -651,6 +700,7 @@ namespace Utsuru.DictionaryUI
                 {
                     slot.photoImage.texture = q.snapshotTexture;
                     slot.photoImage.color = Color.white;
+                    // Gunakan helper crop 4:3 dari DictionaryPolaroidCardUI agar foto tidak gepeng
                     DictionaryPolaroidCardUI.ApplyAspectCropUV(slot.photoImage, q.snapshotTexture);
                     if (slot.photoFrame != null) slot.photoFrame.SetActive(true);
                 }
@@ -734,6 +784,7 @@ namespace Utsuru.DictionaryUI
             }
         }
 
+        // Mengatur sprite latar kartu pilihan (normal/benar/salah) dan ikon centangnya
         private void SetButtonVisual(QuizPageSlotUI slot, int index, Sprite bgSprite, bool showCheckmark)
         {
             if (slot.choiceBackgrounds != null && index < slot.choiceBackgrounds.Length && slot.choiceBackgrounds[index] != null)
@@ -752,14 +803,18 @@ namespace Utsuru.DictionaryUI
             }
         }
 
+        // Dipanggil saat pemain mengklik salah satu opsi jawaban (0, 1, atau 2) di halaman kiri atau kanan
         private void OnChoiceSelected(bool isLeftPage, int choiceIndex)
         {
+            // Tentukan soal mana yang sedang dijawab (halaman kiri = +0, halaman kanan = +1)
             int questionIdx = currentSpreadIndex * 2 + (isLeftPage ? 0 : 1);
             if (questionIdx >= currentQuestions.Count) return;
 
             var q = currentQuestions[questionIdx];
+            // Cegah menjawab soal yang sama lebih dari satu kali
             if (q.isAnswered) return;
 
+            // Catat jawaban & periksa kecocokan dengan indeks jawaban benar
             q.isAnswered = true;
             q.selectedChoiceIndex = choiceIndex;
             q.isCorrect = (choiceIndex == q.correctChoiceIndex);
@@ -774,6 +829,7 @@ namespace Utsuru.DictionaryUI
 
             if (q.isCorrect)
             {
+                // Tambah jumlah benar, ubah tampilan kartu jadi hijau + centang, & setor +10 poin ke Dev 2
                 correctAnswersCount++;
                 SetButtonVisual(slot, choiceIndex, cardCorrectSprite, showCheckmark: true);
 
@@ -784,7 +840,7 @@ namespace Utsuru.DictionaryUI
             }
             else
             {
-                // Jawaban salah
+                // Jawaban salah -> ubah tampilan kartu pilihan menjadi sprite salah
                 SetButtonVisual(slot, choiceIndex, cardWrongSprite, showCheckmark: false);
             }
 
@@ -798,6 +854,7 @@ namespace Utsuru.DictionaryUI
             CheckAllQuestionsCompleted();
         }
 
+        // Mengecek apakah seluruh soal dalam sesi sudah dijawab semua
         private void CheckAllQuestionsCompleted()
         {
             bool allDone = currentQuestions.Count > 0 && currentQuestions.All(q => q.isAnswered);
@@ -811,6 +868,7 @@ namespace Utsuru.DictionaryUI
             }
         }
 
+        // Menunggu 1.8 detik agar pemain sempat melihat feedback jawaban soal terakhir sebelum pindah ke Result Summary
         private IEnumerator DelayedShowResults()
         {
             yield return new WaitForSeconds(1.8f);
@@ -821,6 +879,7 @@ namespace Utsuru.DictionaryUI
         // NAVIGASI HALAMAN DENGAN ANIMASI DOMINO ANTAR SUB-ELEMEN
         // ==========================================
 
+        // Pindah ke spread soal sebelumnya (Soal 1-2)
         public void PreviousSpread()
         {
             if (!CanGoPrevious) return;
@@ -828,6 +887,7 @@ namespace Utsuru.DictionaryUI
             pageTurnCoroutine = StartCoroutine(DominoQuizPageTurnRoutine(forward: false));
         }
 
+        // Pindah ke spread soal berikutnya (Soal 3-4), atau langsung tampilkan skor akhir jika semua soal di halaman terakhir sudah terjawab
         public void NextSpread()
         {
             if (!CanGoNext)
@@ -844,6 +904,7 @@ namespace Utsuru.DictionaryUI
             pageTurnCoroutine = StartCoroutine(DominoQuizPageTurnRoutine(forward: true));
         }
 
+        // Coroutine animasi domino hingga level sub-item (Badge -> Prompt -> Photo -> Pilihan 1,2,3) saat pindah spread Quiz
         private IEnumerator DominoQuizPageTurnRoutine(bool forward)
         {
             isPageTurning = true;
@@ -890,6 +951,7 @@ namespace Utsuru.DictionaryUI
             UpdateNavigationButtons();
         }
 
+        // Memutar animasi pop-in berurutan saat pertama kali masuk ke sesi kuis
         private IEnumerator PlaySpreadPopInRoutine(bool forward)
         {
             isPageTurning = true;
@@ -908,6 +970,7 @@ namespace Utsuru.DictionaryUI
             UpdateNavigationButtons();
         }
 
+        // Menjalankan pop-in bergiliran antar sub-elemen halaman pertama & kedua
         private IEnumerator RunStaggeredPopIn(QuizPageSlotUI firstSlot, QuizPageSlotUI secondSlot)
         {
             firstSlot.SetAllSubItemsVisualState(0f, 0.85f);
@@ -934,6 +997,7 @@ namespace Utsuru.DictionaryUI
             secondSlot.ResetAllVisuals();
         }
 
+        // Mengupdate fade-out seluruh sub-item pada 1 halaman soal berdasarkan waktu berjalan
         private void UpdateSlotFadeOut(QuizPageSlotUI slot, float elapsed, float slotDelay)
         {
             if (slot.pageRoot == null || !slot.pageRoot.activeSelf) return;
@@ -953,6 +1017,7 @@ namespace Utsuru.DictionaryUI
             }
         }
 
+        // Mengupdate pop-in membal seluruh sub-item pada 1 halaman soal berdasarkan waktu berjalan
         private void UpdateSlotPopIn(QuizPageSlotUI slot, float elapsed, float slotDelay)
         {
             if (slot.pageRoot == null || !slot.pageRoot.activeSelf) return;
@@ -974,6 +1039,7 @@ namespace Utsuru.DictionaryUI
             }
         }
 
+        // Melaporkan status panah kiri/kanan Quiz ke induk DictionaryBookSpreadUI
         public void UpdateNavigationButtons()
         {
             if (bookSpread != null)
@@ -982,18 +1048,21 @@ namespace Utsuru.DictionaryUI
             }
         }
 
+        // Menampilkan layar rangkuman skor akhir, persentase, predikat Jepang, & total poin hadiah
         public void ShowResultsSummary()
         {
             if (activeQuizRoot != null) activeQuizRoot.SetActive(false);
             if (emptyStateRoot != null) emptyStateRoot.SetActive(false);
             if (resultSummaryRoot != null) resultSummaryRoot.SetActive(true);
 
+            // Hitung persentase jawaban benar
             int total = currentQuestions.Count;
             float percent = total > 0 ? ((float)correctAnswersCount / total) * 100f : 0f;
 
             if (resultScoreText != null)
                 resultScoreText.text = $"Score: {correctAnswersCount} / {total}";
 
+            // Warnai angka persentase: hijau (>=75%), oranye (>=50%), merah (<50%)
             if (resultPercentageText != null)
             {
                 resultPercentageText.text = $"{Mathf.RoundToInt(percent)}%";
@@ -1005,6 +1074,7 @@ namespace Utsuru.DictionaryUI
                     resultPercentageText.color = new Color(0.79f, 0.32f, 0.24f, 1f);
             }
 
+            // Tampilkan pesan predikat sesuai rentang skor
             if (resultTitleText != null)
             {
                 if (percent >= 100f) resultTitleText.text = "Outstanding!\n完璧です！";
@@ -1013,6 +1083,7 @@ namespace Utsuru.DictionaryUI
                 else resultTitleText.text = "Keep Practicing!\nもう一度挑戦！";
             }
 
+            // Tampilkan total poin yang sudah dikirimkan selama sesi (jumlah benar x 10)
             if (resultPointsRewardText != null)
             {
                 int pointsEarned = correctAnswersCount * PointsPerCorrectAnswer;
@@ -1021,6 +1092,7 @@ namespace Utsuru.DictionaryUI
                     : "0 Points Awarded";
             }
 
+            // Matikan panah halaman kiri & kanan saat berada di layar rangkuman skor
             if (bookSpread != null)
             {
                 bookSpread.UpdateQuizNavigationState(false, false);
