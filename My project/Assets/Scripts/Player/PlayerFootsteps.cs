@@ -79,7 +79,7 @@ public class PlayerFootsteps : MonoBehaviour
     }
 
     private void OnDisable()
-    {
+     {
         // Jika script dimatikan, hentikan suara tersisa dan reset jarak langkah.
         if (audioSource != null && audioSource.isPlaying)
             audioSource.Stop();
