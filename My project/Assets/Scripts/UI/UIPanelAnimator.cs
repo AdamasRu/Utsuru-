@@ -1,26 +1,33 @@
+// Mengimpor Action untuk menerima callback fungsi opsional (seperti beforeReveal).
 using System;
+// Mengimpor IEnumerator untuk menjalankan animasi perpindahan panel bertahap lewat Coroutine.
 using System.Collections;
+// Mengimpor IList untuk menerima daftar array/List GameObject panel dengan fleksibel.
 using System.Collections.Generic;
+// Mengimpor tipe inti Unity (MonoBehaviour, GameObject, Vector2, Vector3, Time, Mathf).
 using UnityEngine;
+// Mengimpor sistem deteksi pointer UI (hover & tekan mouse) untuk tombol.
 using UnityEngine.EventSystems;
+// Mengimpor komponen UI (Button, Image, CanvasGroup, RectTransform).
 using UnityEngine.UI;
 
 namespace Utsuru.UI
 {
     /// <summary>
-    /// Smoothly animates UI panel switches (fade + gentle slide/scale settle) and attaches
-    /// subtle hover/click spring feedback to navigation buttons.
+    /// Kelas pembantu statis (tidak perlu ditempel ke GameObject) untuk menganimasikan perpindahan panel UI
+    /// secara halus (fade + geser tipis + scale settle) serta menempelkan efek animasi hover/klik tombol.
     /// </summary>
     public static class UIPanelAnimator
     {
-        private const float DefaultFadeOutDuration = 0.12f;
-        private const float DefaultFadeInDuration = 0.22f;
-        private const float SlideDistance = 28f;
+        // 'const' = durasi & jarak animasi standar yang tetap.
+        private const float DefaultFadeOutDuration = 0.12f; // Lama panel lama memudar keluar (detik).
+        private const float DefaultFadeInDuration = 0.22f;  // Lama panel baru muncul masuk (detik).
+        private const float SlideDistance = 28f;            // Jarak geser horizontal lembut (piksel).
 
         /// <summary>
-        /// Moves the shared scenic "Background" image onto the Canvas root (index 0) and disables
-        /// duplicate per-panel "Background" children so cross-panel transitions never flash the
-        /// empty camera background underneath.
+        /// Mengangkat gambar "Background" bersama ke root Canvas (urutan index 0 / paling belakang)
+        /// lalu mematikan child "Background" di tiap panel agar saat panel bergantian (fade out -> fade in),
+        /// background pemandangan di belakangnya TIDAK ikut berkedip atau menghilang.
         /// </summary>
         public static void EnsureSharedBackground(Canvas canvas, IList<GameObject> panels)
         {
@@ -30,6 +37,7 @@ namespace Utsuru.UI
             Image templateImage = null;
             RectTransform templateRt = null;
 
+            // Cari sprite "Background" dari salah satu panel sebagai contoh acuan.
             for (int i = 0; i < panels.Count; i++)
             {
                 GameObject p = panels[i];
@@ -49,11 +57,12 @@ namespace Utsuru.UI
                 }
             }
 
+            // Jika SharedBackground belum ada di Canvas root, buat dan salin persis ukuran & sprite dari contoh acuan tadi.
             if (existingShared == null && templateImage != null)
             {
                 GameObject sharedGo = new GameObject("SharedBackground", typeof(RectTransform), typeof(Image));
                 sharedGo.transform.SetParent(canvas.transform, false);
-                sharedGo.transform.SetSiblingIndex(0);
+                sharedGo.transform.SetSiblingIndex(0); // Taruh di paling belakang agar tidak menutupi panel apa pun.
 
                 RectTransform sharedRt = sharedGo.GetComponent<RectTransform>();
                 sharedRt.anchorMin = templateRt.anchorMin;
@@ -69,13 +78,14 @@ namespace Utsuru.UI
                 sharedImg.color = templateImage.color;
                 sharedImg.type = templateImage.type;
                 sharedImg.preserveAspect = templateImage.preserveAspect;
-                sharedImg.raycastTarget = false;
+                sharedImg.raycastTarget = false; // Background tidak boleh memblokir klik tombol di depannya.
             }
             else if (existingShared != null)
             {
                 existingShared.SetSiblingIndex(0);
             }
 
+            // Setelah SharedBackground aman di belakang, nonaktifkan Background duplikat pada masing-masing panel.
             if (existingShared != null || templateImage != null)
             {
                 for (int i = 0; i < panels.Count; i++)
@@ -88,9 +98,8 @@ namespace Utsuru.UI
                         bg.gameObject.SetActive(false);
                     }
 
-                    // Unity UI Panels carry a default semi-transparent white Image (alpha ~0.392)
-                    // that was previously hidden by child "Background"; disable it so it doesn't
-                    // wash out SharedBackground or flash white during transitions.
+                    // UI Panel bawaan Unity memiliki Image putih semi-transparan (alpha ~0.392)
+                    // yang dulu tertutup child "Background"; matikan Image tersebut agar tidak memutihkan SharedBackground saat fade.
                     Image rootPanelImg = p.GetComponent<Image>();
                     if (rootPanelImg != null)
                     {
@@ -101,7 +110,8 @@ namespace Utsuru.UI
         }
 
         /// <summary>
-        /// Ensures <paramref name="panel"/> has a CanvasGroup component.
+        /// Memastikan GameObject panel memiliki komponen CanvasGroup (jika belum punya, tambahkan otomatis).
+        /// CanvasGroup dipakai untuk mengubah transparansi (alpha) seluruh isi panel sekaligus dalam 1 properti.
         /// </summary>
         public static CanvasGroup EnsureCanvasGroup(GameObject panel)
         {
@@ -115,8 +125,8 @@ namespace Utsuru.UI
         }
 
         /// <summary>
-        /// Resets panel CanvasGroup and RectTransform transform properties to clean resting values.
-        /// Keeps CanvasGroup.interactable = true so buttons never flash their faded DisabledColor.
+        /// Mengembalikan CanvasGroup dan posisi/skala RectTransform panel ke kondisi normal bersih.
+        /// Selalu membiarkan interactable = true agar warna tombol tidak sempat berkedip pudar (DisabledColor).
         /// </summary>
         public static void ResetPanelVisuals(GameObject panel, float alpha = 1f)
         {
@@ -135,10 +145,8 @@ namespace Utsuru.UI
         }
 
         /// <summary>
-        /// Smoothly transitions from <paramref name="fromPanel"/> to <paramref name="toPanel"/>,
-        /// deactivating any other panels in <paramref name="allPanels"/> immediately.
-        /// Invokes <paramref name="beforeReveal"/> right before <paramref name="toPanel"/> fades in
-        /// (ideal for updating sakura overlay placement cleanly).
+        /// Coroutine untuk berpindah secara halus dari fromPanel menuju toPanel,
+        /// sambil menutup panel lain di allPanels dan memanggil aksi beforeReveal tepat sebelum panel baru muncul.
         /// </summary>
         public static IEnumerator SwitchPanelRoutine(
             GameObject fromPanel,
@@ -147,7 +155,7 @@ namespace Utsuru.UI
             int slideDirection = 1,
             Action<GameObject> beforeReveal = null)
         {
-            // Hide unrelated panels cleanly
+            // Sembunyikan panel lain yang tidak terlibat langsung dalam transisi ini.
             if (allPanels != null)
             {
                 for (int i = 0; i < allPanels.Count; i++)
@@ -161,7 +169,8 @@ namespace Utsuru.UI
                 }
             }
 
-            // Fade out outgoing panel (never set interactable = false so buttons stay crisp, not DisabledColor-faded)
+            // 1. Keluarkan panel lama (fade out + geser setengah jarak).
+            // Jangan ubah interactable = false agar tombol tetap cerah, cukup matikan blocksRaycasts agar tidak bisa diklik lagi.
             if (fromPanel != null && fromPanel != toPanel && fromPanel.activeSelf)
             {
                 CanvasGroup fromCg = EnsureCanvasGroup(fromPanel);
@@ -178,7 +187,7 @@ namespace Utsuru.UI
                 {
                     elapsed += Time.unscaledDeltaTime;
                     float t = Mathf.Clamp01(elapsed / DefaultFadeOutDuration);
-                    float eased = t * t;
+                    float eased = t * t; // Kurva percepatan (EaseInQuad) saat keluar.
                     fromCg.alpha = Mathf.Lerp(startAlpha, 0f, eased);
                     if (fromRt != null)
                     {
@@ -193,8 +202,9 @@ namespace Utsuru.UI
 
             if (toPanel == null) yield break;
 
-            // Prepare incoming panel (keep interactable = true so buttons remain fully opaque during transition)
+            // 2. Siapkan panel tujuan sebelum muncul ke layar.
             toPanel.SetActive(true);
+            // Tanda "?." (null-conditional): hanya panggil beforeReveal jika caller memberi fungsi callback-nya.
             beforeReveal?.Invoke(toPanel);
 
             CanvasGroup toCg = EnsureCanvasGroup(toPanel);
@@ -212,12 +222,13 @@ namespace Utsuru.UI
                 toRt.localScale = enterStartScale;
             }
 
+            // 3. Masukkan panel baru (fade in + geser ke titik 0 + zoom halus ke skala 1.0).
             float inElapsed = 0f;
             while (inElapsed < DefaultFadeInDuration)
             {
                 inElapsed += Time.unscaledDeltaTime;
                 float t = Mathf.Clamp01(inElapsed / DefaultFadeInDuration);
-                float eased = 1f - Mathf.Pow(1f - t, 3f); // EaseOutCubic
+                float eased = 1f - Mathf.Pow(1f - t, 3f); // EaseOutCubic: cepat masuk lalu mendarat sangat lembut.
 
                 toCg.alpha = eased;
                 if (toRt != null)
@@ -232,7 +243,7 @@ namespace Utsuru.UI
         }
 
         /// <summary>
-        /// Plays a gentle fade-in entrance on a panel without fading anything out first.
+        /// Coroutine animasi masuk lembut (fade in + scale) tanpa perlu mengeluarkan panel lain terlebih dahulu.
         /// </summary>
         public static IEnumerator PlayPanelEntranceRoutine(GameObject panel, float duration = 0.30f)
         {
@@ -258,7 +269,7 @@ namespace Utsuru.UI
             {
                 elapsed += Time.unscaledDeltaTime;
                 float t = Mathf.Clamp01(elapsed / duration);
-                float eased = 1f - Mathf.Pow(1f - t, 3f);
+                float eased = 1f - Mathf.Pow(1f - t, 3f); // EaseOutCubic
 
                 cg.alpha = eased;
                 if (rt != null)
@@ -272,7 +283,7 @@ namespace Utsuru.UI
         }
 
         /// <summary>
-        /// Plays a crisp fade-out + gentle scale-down before deactivating a panel (e.g. closing Pause menu).
+        /// Coroutine animasi keluar singkat (fade out + mengecil tipis) sebelum menonaktifkan panel (mis. saat menutup Pause Menu).
         /// </summary>
         public static IEnumerator PlayPanelExitRoutine(GameObject panel, float duration = 0.16f)
         {
@@ -292,7 +303,7 @@ namespace Utsuru.UI
             {
                 elapsed += Time.unscaledDeltaTime;
                 float t = Mathf.Clamp01(elapsed / duration);
-                float eased = t * t;
+                float eased = t * t; // EaseInQuad
                 cg.alpha = Mathf.Lerp(startAlpha, 0f, eased);
                 if (rt != null)
                 {
@@ -306,7 +317,7 @@ namespace Utsuru.UI
         }
 
         /// <summary>
-        /// Attaches tactile hover/press scale animation to all Buttons inside <paramref name="root"/>.
+        /// Memasang komponen UIButtonFeedback secara otomatis ke semua tombol (termasuk yang nonaktif) di dalam objek root.
         /// </summary>
         public static void AttachButtonFeedbackInChildren(GameObject root)
         {
@@ -316,6 +327,7 @@ namespace Utsuru.UI
             {
                 Button btn = buttons[i];
                 if (btn == null) continue;
+                // Hanya tambahkan jika tombol tersebut belum punya komponen UIButtonFeedback.
                 if (btn.GetComponent<UIButtonFeedback>() == null)
                 {
                     btn.gameObject.AddComponent<UIButtonFeedback>();
@@ -325,22 +337,24 @@ namespace Utsuru.UI
     }
 
     /// <summary>
-    /// Adds subtle, responsive hover lift and click squish feel to a UI Button.
+    /// Memberikan efek responsif saat tombol disorot mouse (membesar halus) dan ditekan (mengecil singkat / squish).
     /// </summary>
+    // Mencegah komponen ini terpasang dua kali pada tombol yang sama.
     [DisallowMultipleComponent]
+    // Mengimplementasikan 4 interface EventSystem Unity untuk menerima sinyal pointer masuk, keluar, tekan, dan lepas.
     public class UIButtonFeedback : MonoBehaviour,
         IPointerEnterHandler, IPointerExitHandler,
         IPointerDownHandler, IPointerUpHandler
     {
-        [SerializeField] private float hoverScale = 1.045f;
-        [SerializeField] private float pressScale = 0.955f;
-        [SerializeField] private float speed = 16f;
+        [SerializeField] private float hoverScale = 1.045f; // Skala saat kursor berada di atas tombol (+4.5%).
+        [SerializeField] private float pressScale = 0.955f; // Skala saat tombol sedang ditahan klik (-4.5%).
+        [SerializeField] private float speed = 16f;         // Kecepatan respons animasi skala.
 
         private Button button;
-        private Vector3 baseScale;
-        private bool isHovered;
-        private bool isPressed;
-        private bool baseCaptured;
+        private Vector3 baseScale;  // Skala asli tombol di Inspector sebelum disentuh kode.
+        private bool isHovered;     // True saat kursor berada di atas tombol.
+        private bool isPressed;     // True saat klik kiri sedang ditahan di tombol.
+        private bool baseCaptured;  // Penanda baseScale sudah tersimpan aman sekali di awal.
 
         private void Awake()
         {
@@ -350,6 +364,7 @@ namespace Utsuru.UI
 
         private void OnEnable()
         {
+            // Setiap kali panel/tombol dibuka ulang, reset status hover/tekan dan kembalikan ukuran ke skala awal.
             CaptureBaseScale();
             isHovered = false;
             isPressed = false;
@@ -366,6 +381,7 @@ namespace Utsuru.UI
             }
         }
 
+        // Mencatat ukuran asli tombol sekali saja agar tidak tertimpa ukuran animasi.
         private void CaptureBaseScale()
         {
             if (!baseCaptured)
@@ -378,6 +394,7 @@ namespace Utsuru.UI
 
         private void Update()
         {
+            // Tentukan faktor ukuran target: jika sedang ditekan -> pressScale; jika disorot -> hoverScale; selain itu -> normal (1f).
             float targetMul = 1f;
             bool canInteract = button == null || button.IsInteractable();
             if (canInteract)
@@ -387,6 +404,7 @@ namespace Utsuru.UI
             }
 
             Vector3 target = baseScale * targetMul;
+            // Jika skala sekarang belum tepat di target, kejar secara halus menggunakan rumus peluruhan eksponensial (frame-rate independent).
             if ((transform.localScale - target).sqrMagnitude > 0.00001f)
             {
                 float t = 1f - Mathf.Exp(-speed * Time.unscaledDeltaTime);
@@ -394,14 +412,15 @@ namespace Utsuru.UI
             }
             else if (transform.localScale != target)
             {
+                // Setelah sangat dekat, kunci langsung tepat ke target agar tidak terus berhitung tanpa batas.
                 transform.localScale = target;
             }
         }
 
+        // Keempat method callback interface pointer Unity yang otomatis dipicu oleh EventSystem:
         public void OnPointerEnter(PointerEventData eventData) => isHovered = true;
         public void OnPointerExit(PointerEventData eventData) { isHovered = false; isPressed = false; }
         public void OnPointerDown(PointerEventData eventData) => isPressed = true;
         public void OnPointerUp(PointerEventData eventData) => isPressed = false;
     }
 }
-

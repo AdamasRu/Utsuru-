@@ -1,7 +1,14 @@
+// Mengimpor List untuk mengelola daftar NPC aktif, lokasi tersedia, dan preset karakter anti-kembar.
 using System.Collections.Generic;
+// Mengimpor tipe inti Unity (MonoBehaviour, Transform, Vector3, Quaternion, Physics, Random, GameObject).
 using UnityEngine;
-using Bozo.ModularCharacters; // Namespace sistem outfit BoZo
+// Mengimpor namespace sistem kostum karakter modular BoZo agar NPC memakai penampilan berbeda-beda.
+using Bozo.ModularCharacters;
 
+/// <summary>
+/// Mewakili satu titik lokasi spawn NPC di dunia kota beserta daftar skenario soal NPC yang relevan dengan lokasi tersebut
+/// (contoh: di depan Vending Machine membicarakan uang koin, di depan Toko membicarakan belanja).
+/// </summary>
 [System.Serializable]
 public class ContextualSpawnPoint
 {
@@ -9,29 +16,38 @@ public class ContextualSpawnPoint
     public string locationName = "Lokasi Baru";
 
     [Tooltip("Transform titik spawn di jalan/trotoar")]
-    public Transform pointTransform;
+    public Transform pointTransform;       // Lokasi koordinat & arah hadap di dunia 3D.
 
     [Tooltip("Daftar soal khusus yang relevan dengan lokasi ini")]
-    public NPCData[] locationQuestions;
+    public NPCData[] locationQuestions;    // Kumpulan pertanyaan yang cocok dengan objek sekitar titik spawn ini.
 }
 
+/// <summary>
+/// Memunculkan (spawn) sejumlah NPC secara acak di berbagai titik kota dengan jaminan:
+/// 1. Tidak ada dua NPC muncul di lokasi yang sama.
+/// 2. Tidak ada tampilan karakter (preset BoZo) yang kembar pada saat bersamaan.
+/// 3. Posisi dan arah hadap Point_1..Point_11 tetap kanonis walau terjadi merge Git antar anggota tim.
+/// 4. Kaki NPC menempel akurat di permukaan trotoar/tanah memakai Raycast ke bawah (Ground Snapping).
+/// </summary>
 public class NPCSpawner : MonoBehaviour
 {
+    // Pola Singleton agar manager lain dapat mengakses NPCSpawner.Instance dengan mudah.
     public static NPCSpawner Instance { get; private set; }
 
     [Header("Prefab NPC")]
-    [SerializeField] private GameObject npcPrefab;
+    [SerializeField] private GameObject npcPrefab; // Template objek NPC yang memiliki OutfitSystem & NPCInteractable.
 
     [Header("Titik Spawn & Soal Berdasarkan Lokasi")]
-    [SerializeField] public ContextualSpawnPoint[] spawnLocations;
+    [SerializeField] public ContextualSpawnPoint[] spawnLocations; // Daftar semua titik spawn yang tersedia di peta.
 
     [Tooltip("Berapa banyak NPC yang ingin dimunculkan bersamaan")]
-    [SerializeField] private int numberOfNpcs = 7;
+    [SerializeField] private int numberOfNpcs = 7;                 // Target maksimal NPC yang muncul dalam 1 sesi main.
 
     [Header("Kunci Posisi & Arah Spawn (Anti-Geser Saat Merge)")]
     [Tooltip("Jika aktif, seluruh titik spawn Point_1..Point_11 selalu dikunci ke posisi & arah hadap kanonis scene saat ini di branch mana pun.")]
-    [SerializeField] private bool lockCanonicalSpawnPoints = true;
+    [SerializeField] private bool lockCanonicalSpawnPoints = true; // Pengaman agar koordinat spawn tidak bergeser akibat konflik scene merge.
 
+    // Data kanonis tetap untuk setiap titik Point_1..Point_11 (nama titik, lokasi, posisi XYZ, rotasi Quaternion, dan kalimat Jepang baku).
     private struct CanonicalSpawnPointData
     {
         public string pointName;
@@ -40,6 +56,7 @@ public class NPCSpawner : MonoBehaviour
         public Quaternion rotation;
         public string questionJapanese;
 
+        // Constructor untuk mengisi nilai CanonicalSpawnPointData dengan ringkas dalam 1 baris.
         public CanonicalSpawnPointData(string pointName, string locationName, Vector3 position, Quaternion rotation, string questionJapanese)
         {
             this.pointName = pointName;
@@ -50,6 +67,7 @@ public class NPCSpawner : MonoBehaviour
         }
     }
 
+    // Tabel koordinat dan pertanyaan kanonis untuk 11 titik di jalanan kota Day_Showcase.
     private static readonly CanonicalSpawnPointData[] CanonicalSpawnPoints = new CanonicalSpawnPointData[]
     {
         new CanonicalSpawnPointData("Point_1",  "VendingMachine",  new Vector3(-4.648f,  0.05f,  24.69f),  new Quaternion(0f, -0.1784914f,  0f,  0.9839415f),  "「自販機にお札が入らないな…小銭持ってる？」"),
@@ -66,16 +84,18 @@ public class NPCSpawner : MonoBehaviour
     };
 
     [Header("Preset Karakter BoZo (11 Karakter)")]
-    [SerializeField] private DataObject[] characterPresets;
+    [SerializeField] private DataObject[] characterPresets;   // Preset outfit & bentuk karakter 3D.
 
     [Header("Foto Avatar Karakter BoZo (Sesuai Model 3D)")]
-    [SerializeField] private Sprite[] characterAvatars;
+    [SerializeField] private Sprite[] characterAvatars;       // Foto avatar 2D yang namanya dicocokkan dengan nama preset.
 
+    // Menyimpan daftar GameObject NPC yang sedang muncul di scene saat ini agar mudah dibersihkan saat respawn.
     private List<GameObject> activeNPCs = new List<GameObject>();
 
     private void Awake()
     {
         if (Instance == null) Instance = this;
+        // Kunci koordinat titik spawn lebih awal sebelum Start() menjalankan pemunculan NPC.
         if (lockCanonicalSpawnPoints)
         {
             ApplyCanonicalSpawnPoints(this);
@@ -84,20 +104,27 @@ public class NPCSpawner : MonoBehaviour
 
     private void Start()
     {
+        // Mulai memunculkan NPC acak saat permainan berjalan.
         SpawnRandomNPCs();
     }
 
+    // [ContextMenu] menambahkan menu klik kanan langsung pada komponen NPCSpawner di Inspector Editor Unity!
     [ContextMenu("Kunci Ulang Titik & Arah Hadap Spawn Saat Ini")]
     public void EnforceCanonicalSpawnPointsContextMenu()
     {
         ApplyCanonicalSpawnPoints(this);
     }
 
+    /// <summary>
+    /// Memastikan parent 'SpawnPoints' dan anak-anak Point_1..Point_11 berada tepat di koordinat dan rotasi kanonisnya.
+    /// Mengembalikan true jika ada posisi/referensi yang diperbaiki.
+    /// </summary>
     public static bool ApplyCanonicalSpawnPoints(NPCSpawner spawner)
     {
         if (spawner == null) return false;
         bool changed = false;
 
+        // 1. Cari GameObject induk "SpawnPoints" yang membungkus titik-titik spawn.
         GameObject spawnPointsParent = null;
         if (spawner.spawnLocations != null)
         {
@@ -120,6 +147,7 @@ public class NPCSpawner : MonoBehaviour
             changed = true;
         }
 
+        // Pastikan induk 'SpawnPoints' berada di titik pusat (0,0,0), tanpa rotasi, skala 1 agar koordinat anak akurat.
         Transform parentTr = spawnPointsParent.transform;
         if ((parentTr.position - Vector3.zero).sqrMagnitude > 1e-6f ||
             Quaternion.Angle(parentTr.rotation, Quaternion.identity) > 0.001f ||
@@ -130,6 +158,7 @@ public class NPCSpawner : MonoBehaviour
             changed = true;
         }
 
+        // 2. Cocokkan / buat masing-masing titik Point_1..Point_11 dan paksa ke posisi kanonis.
         Transform[] canonicalTransforms = new Transform[CanonicalSpawnPoints.Length];
         for (int i = 0; i < CanonicalSpawnPoints.Length; i++)
         {
@@ -155,12 +184,14 @@ public class NPCSpawner : MonoBehaviour
             canonicalTransforms[i] = pt;
         }
 
+        // 3. Pastikan panjang array spawnLocations di Inspector minimal memuat seluruh titik kanonis.
         if (spawner.spawnLocations == null || spawner.spawnLocations.Length < CanonicalSpawnPoints.Length)
         {
             System.Array.Resize(ref spawner.spawnLocations, CanonicalSpawnPoints.Length);
             changed = true;
         }
 
+        // 4. Tautkan setiap elemen spawnLocations ke Transform Point_i yang sesuai berdasarkan nama lokasi.
         for (int i = 0; i < spawner.spawnLocations.Length; i++)
         {
             if (spawner.spawnLocations[i] == null)
@@ -199,10 +230,14 @@ public class NPCSpawner : MonoBehaviour
             }
         }
 
+        // Operator "|=" menggabungkan hasil boolean dengan OR agar nilai 'changed' tetap true jika salah satu langkah mengubah sesuatu.
         changed |= EnsureCanonicalQuestionJapanese(spawner);
         return changed;
     }
 
+    /// <summary>
+    /// Mengisi otomatis field questionJapanese yang masih kosong dari tabel kanonis berdasarkan lokasi spawn.
+    /// </summary>
     public static bool EnsureCanonicalQuestionJapanese(NPCSpawner spawner)
     {
         if (spawner == null || spawner.spawnLocations == null) return false;
@@ -247,6 +282,9 @@ public class NPCSpawner : MonoBehaviour
         return changed;
     }
 
+    /// <summary>
+    /// Memunculkan NPC baru secara acak tanpa mengulang lokasi ataupun karakter kembar dalam satu kali spawn.
+    /// </summary>
     public void SpawnRandomNPCs()
     {
         if (lockCanonicalSpawnPoints)
@@ -258,7 +296,7 @@ public class NPCSpawner : MonoBehaviour
             EnsureCanonicalQuestionJapanese(this);
         }
 
-        // 1. Bersihkan NPC lama jika ada
+        // 1. Bersihkan seluruh NPC dari sesi spawn sebelumnya agar tidak bertumpuk.
         foreach (var npc in activeNPCs)
         {
             if (npc != null) Destroy(npc);
@@ -271,22 +309,23 @@ public class NPCSpawner : MonoBehaviour
             return;
         }
 
-        // 2. Acak titik lokasi yang akan memunculkan NPC
+        // 2. Buat salinan daftar lokasi agar saat dihapus dari 'availableLocations', data asli spawnLocations tetap utuh.
         List<ContextualSpawnPoint> availableLocations = new List<ContextualSpawnPoint>(spawnLocations);
         int spawnCount = Mathf.Min(numberOfNpcs, availableLocations.Count);
 
-        // KUNCI ANTI-KEMBAR: Buat salinan daftar karakter yang siap dicoret setelah terpilih
+        // KUNCI ANTI-KEMBAR: Buat salinan daftar karakter BoZo yang langsung dicoret begitu dipilih.
         List<DataObject> availablePresets = new List<DataObject>(characterPresets);
 
         for (int i = 0; i < spawnCount; i++)
         {
             int randomIndex = Random.Range(0, availableLocations.Count);
             ContextualSpawnPoint chosenLoc = availableLocations[randomIndex];
-            availableLocations.RemoveAt(randomIndex); // Hapus lokasi agar 1 tempat tidak diisi 2 orang
+            availableLocations.RemoveAt(randomIndex); // Coret lokasi terpilih agar 1 titik tidak ditempati 2 orang.
 
             if (chosenLoc.pointTransform == null) continue;
 
-            // 3. Ground Snapping aman (hanya koreksi Y dalam toleransi tipis agar kaki menyentuh tanah tanpa geser X/Z atau naik ke prop/pagar)
+            // 3. Ground Snapping aman: tembak Raycast sedikit dari atas (y + 0.5m) ke bawah untuk menempelkan kaki ke trotoar.
+            // Dibatasi hanya toleransi tipis (+0.15m .. -0.35m) agar NPC tidak salah naik ke atas pagar atau mobil terdekat.
             Vector3 spawnPos = chosenLoc.pointTransform.position;
             Vector3 rayStart = spawnPos + Vector3.up * 0.5f;
             if (Physics.Raycast(rayStart, Vector3.down, out RaycastHit hit, 1.5f, ~0, QueryTriggerInteraction.Ignore))
@@ -297,32 +336,34 @@ public class NPCSpawner : MonoBehaviour
                 }
             }
 
-            // 4. Munculkan NPC di lokasi & arah hadap titik spawn
+            // 4. Instansiasi (munculkan) prefab NPC di koordinat & arah hadap titik spawn.
             GameObject newNPC = Instantiate(npcPrefab, spawnPos, chosenLoc.pointTransform.rotation);
             activeNPCs.Add(newNPC);
 
-            // 5. PILIH KARAKTER UNIK (ANTI-KEMBAR!)
+            // 5. Pilih preset karakter 3D unik (Anti-Kembar).
             if (availablePresets.Count == 0)
-                availablePresets = new List<DataObject>(characterPresets); // Isi ulang jika jumlah NPC > jumlah preset
+                availablePresets = new List<DataObject>(characterPresets); // Isi ulang hanya bila jumlah NPC lebih banyak daripada jumlah preset.
 
             int presetIndex = Random.Range(0, availablePresets.Count);
             DataObject chosenPreset = availablePresets[presetIndex];
-            availablePresets.RemoveAt(presetIndex); // HAPUS KARAKTER INI AGAR TIDAK BISA DIPILIH NPC LAIN!
+            availablePresets.RemoveAt(presetIndex); // Hapus preset terpilih agar tidak terpakai NPC berikutnya!
 
+            // Muat pakaian & penampilan BoZo ke model 3D NPC yang baru dibuat.
             OutfitSystem outfit = newNPC.GetComponentInChildren<OutfitSystem>();
             if (outfit != null && chosenPreset != null)
             {
                 outfit.LoadFromObject(chosenPreset);
             }
 
-            // 6. Pilih soal khusus lokasi tersebut
+            // 6. Pilih satu skenario soal secara acak yang khusus dibuat untuk lokasi tersebut, lalu kirim ke NPCInteractable.
             NPCInteractable interactable = newNPC.GetComponent<NPCInteractable>();
             if (interactable != null && chosenLoc.locationQuestions != null && chosenLoc.locationQuestions.Length > 0)
             {
                 NPCData chosenQuestion = chosenLoc.locationQuestions[Random.Range(0, chosenLoc.locationQuestions.Length)];
                 
-                // Gunakan nama NPC warga lokal sesuai soal di lokasi tersebut (format Figma: Nama (カナ))!
+                // Format nama tampilan sesuai desain Figma: "Nama (Katakana)".
                 string characterName = GetFigmaFormattedName(chosenQuestion.npcName);
+                // Ambil sprite avatar 2D yang cocok dengan nama model 3D BoZo terpilih.
                 Sprite avatarSprite = (chosenPreset != null) ? GetAvatarForPreset(chosenPreset.name) : chosenQuestion.avatarPortrait;
 
                 interactable.SetNPCData(chosenQuestion, characterName, avatarSprite);
@@ -330,6 +371,9 @@ public class NPCSpawner : MonoBehaviour
         }
     }
 
+    /// <summary>
+    /// Memformat nama NPC dasar menjadi gaya dwibahasa sesuai UI Figma (contoh: "Aoi" -> "Aoi (アオイ)").
+    /// </summary>
     public static string GetFigmaFormattedName(string name)
     {
         if (string.IsNullOrEmpty(name)) return "Hana (ハナ)";
@@ -351,11 +395,15 @@ public class NPCSpawner : MonoBehaviour
             case "Natsuki": return "Natsuki (ナツキ)";
             case "Hana": return "Hana (ハナ)";
             default:
+                // Jika sudah mengandung tanda kurung "(...)", kembalikan apa adanya.
                 if (name.Contains("(") && name.Contains(")")) return name;
                 return name;
         }
     }
 
+    /// <summary>
+    /// Mencari foto avatar 2D di array characterAvatars yang namanya sama (tidak peduli huruf besar/kecil) dengan nama preset BoZo.
+    /// </summary>
     public Sprite GetAvatarForPreset(string presetName)
     {
         if (characterAvatars != null)

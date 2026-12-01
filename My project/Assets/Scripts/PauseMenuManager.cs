@@ -1,37 +1,48 @@
+// Mengimpor tipe inti Unity (MonoBehaviour, GameObject, Time, Cursor, Application).
 using UnityEngine;
+// Mengimpor komponen UI (Button).
 using UnityEngine.UI;
+// Mengimpor SceneManager sebagai cadangan apabila pemuatan scene HomeScreen lewat fader gagal.
 using UnityEngine.SceneManagement;
+// Mengimpor StarterAssets agar karakter berhenti berjalan dan melepas kursor saat menu Pause dibuka.
 using StarterAssets;
 #if ENABLE_INPUT_SYSTEM
 using UnityEngine.InputSystem;
 #endif
 
+/// <summary>
+/// Pengelola Pause Menu saat berada di dalam gameplay (Day_Showcase).
+/// Mendengarkan tombol ESC untuk menghentikan waktu game (Time.timeScale = 0), mengunci kontrol karakter,
+/// membebaskan kursor mouse, mengatur navigasi animasi ke sub-panel Settings, serta kembali ke HomeScreen.
+/// </summary>
 public class PauseMenuManager : MonoBehaviour
 {
+    // Pola Singleton untuk memudahkan SettingsManager/NPCInteractable/dll mengecek status 'PauseMenuManager.Instance.IsPaused'.
     public static PauseMenuManager Instance { get; private set; }
 
     [Header("UI References")]
-    [SerializeField] private GameObject pausePanel;
-    [SerializeField] private Button settingsButton;
-    [SerializeField] private Button backToMenuButton;
+    [SerializeField] private GameObject pausePanel;       // Panel utama menu Pause (latar + container isi).
+    [SerializeField] private Button settingsButton;       // Tombol "Settings" di dalam menu Pause.
+    [SerializeField] private Button backToMenuButton;     // Tombol "Back To Menu" untuk pulang ke HomeScreen.
 
     [Header("Sub Panels")]
-    [SerializeField] private GameObject mainPauseContent;
-    [SerializeField] private GameObject settingsPanel;
+    [SerializeField] private GameObject mainPauseContent; // Halaman utama Pause (Resume, Settings, Back To Menu).
+    [SerializeField] private GameObject settingsPanel;    // Halaman panel Settings di dalam Pause.
 
     [Header("Player References")]
     [SerializeField] private FirstPersonController playerController;
     [SerializeField] private StarterAssetsInputs playerInputs;
 
     [Header("Scene Settings")]
-    [SerializeField] private string mainMenuSceneName = "HomeScreen";
+    [SerializeField] private string mainMenuSceneName = "HomeScreen"; // Nama scene tujuan saat keluar ke menu utama.
 
+    // '{ get; private set; }' -> bisa dibaca script lain, hanya boleh diubah lewat PauseGame()/ResumeGame().
     public bool IsPaused { get; private set; } = false;
 
-    private Coroutine pauseVisibilityCoroutine;
-    private Coroutine subPanelCoroutine;
-    private GameObject currentSubPanel;
-    private bool isNavigatingToMenu;
+    private Coroutine pauseVisibilityCoroutine; // Melacak animasi buka/tutup panel Pause utama.
+    private Coroutine subPanelCoroutine;        // Melacak animasi geser antar sub-panel Pause <-> Settings.
+    private GameObject currentSubPanel;         // Melacak sub-panel mana yang sedang tampil sekarang.
+    private bool isNavigatingToMenu;          // Mencegah klik ganda pada tombol Back To Menu.
 
     private void Awake()
     {
@@ -42,12 +53,14 @@ public class PauseMenuManager : MonoBehaviour
         }
         Instance = this;
 
+        // Pastikan game tidak dimulai dalam kondisi ter-pause.
         IsPaused = false;
         isNavigatingToMenu = false;
         Time.timeScale = 1f;
 
         if (pausePanel != null)
         {
+            // Pasang efek hover/tekan halus ke semua tombol di dalam pausePanel, lalu sembunyikan di awal.
             Utsuru.UI.UIPanelAnimator.AttachButtonFeedbackInChildren(pausePanel);
             pausePanel.SetActive(false);
         }
@@ -55,6 +68,7 @@ public class PauseMenuManager : MonoBehaviour
         if (settingsPanel != null)
             settingsPanel.SetActive(false);
 
+        // Sambungkan listener klik tombol Settings dan Back To Menu.
         if (settingsButton != null)
         {
             settingsButton.onClick.RemoveAllListeners();
@@ -75,6 +89,7 @@ public class PauseMenuManager : MonoBehaviour
             Time.timeScale = 1f;
         }
 
+        // Cari otomatis komponen player bila belum diisi di Inspector.
         if (playerController == null)
             playerController = Object.FindAnyObjectByType<FirstPersonController>();
 
@@ -84,6 +99,7 @@ public class PauseMenuManager : MonoBehaviour
 
     private void Update()
     {
+        // Baca tombol ESC dari Legacy Input maupun Input System baru.
         bool escPressed = Input.GetKeyDown(KeyCode.Escape);
 
 #if ENABLE_INPUT_SYSTEM
@@ -93,7 +109,8 @@ public class PauseMenuManager : MonoBehaviour
 
         if (escPressed)
         {
-            // Jangan buka pause menu jika pemain sedang berada di dalam dialog NPC, baru menutup dialog/polaroid frame ini, atau menu lain terbuka
+            // Jangan buka Pause Menu jika pemain sedang di dalam dialog NPC, baru saja menutup dialog/kartu Polaroid di frame ini,
+            // atau sedang membuka modal Achievements / Store (agar ESC menutup modal tersebut terlebih dahulu, bukan menumpuk Pause).
             if (DialogueManager.Instance != null &&
                 (DialogueManager.Instance.IsDialogueActive || DialogueManager.Instance.WasClosedThisFrame))
                 return;
@@ -107,13 +124,14 @@ public class PauseMenuManager : MonoBehaviour
             if (Utsuru.Store.StoreUIController.Instance != null && Utsuru.Store.StoreUIController.Instance.IsOpen)
                 return;
 
-            // Jika sedang membuka panel Settings, tekan ESC akan kembali ke Main Pause Content
+            // Jika sub-panel Settings sedang terbuka, tombol ESC cukup kembali ke halaman utama Pause (bukan langsung Resume).
             if (settingsPanel != null && settingsPanel.activeSelf)
             {
                 CloseSettingsView();
                 return;
             }
 
+            // Toggle antara Pause dan Resume.
             if (IsPaused)
             {
                 ResumeGame();
@@ -125,6 +143,9 @@ public class PauseMenuManager : MonoBehaviour
         }
     }
 
+    /// <summary>
+    /// Menghentikan waktu game (Time.timeScale = 0), membuka menu Pause, mengunci gerak player, dan memunculkan kursor mouse.
+    /// </summary>
     public void PauseGame()
     {
         IsPaused = true;
@@ -141,6 +162,7 @@ public class PauseMenuManager : MonoBehaviour
             subPanelCoroutine = null;
         }
 
+        // Reset kondisi sub-panel agar selalu membuka ke halaman utama Pause terlebih dahulu.
         if (mainPauseContent != null)
         {
             Utsuru.UI.UIPanelAnimator.ResetPanelVisuals(mainPauseContent, 1f);
@@ -160,6 +182,7 @@ public class PauseMenuManager : MonoBehaviour
             pauseVisibilityCoroutine = StartCoroutine(PlayPauseOpenRoutine());
         }
 
+        // Bekukan seluruh simulasi berbasis deltaTime (animasi dunia, timer siang/malam).
         Time.timeScale = 0f;
 
         if (playerController != null)
@@ -176,6 +199,9 @@ public class PauseMenuManager : MonoBehaviour
         Cursor.visible = true;
     }
 
+    /// <summary>
+    /// Melanjutkan permainan kembali (Time.timeScale = 1), menutup panel Pause dengan animasi, dan mengembalikan kendali ke pemain.
+    /// </summary>
     public void ResumeGame()
     {
         IsPaused = false;
@@ -193,6 +219,7 @@ public class PauseMenuManager : MonoBehaviour
 
         Time.timeScale = 1f;
 
+        // Hanya kembalikan kontrol gerak & kunci kursor jika kotak dialog NPC tidak sedang aktif.
         bool dialogueActive = DialogueManager.Instance != null && DialogueManager.Instance.IsDialogueActive;
         if (!dialogueActive)
         {
@@ -219,6 +246,9 @@ public class PauseMenuManager : MonoBehaviour
         }
     }
 
+    /// <summary>
+    /// Berpindah dari halaman Pause utama ke sub-panel Settings dengan animasi geser ke kanan (+1).
+    /// </summary>
     public void OpenSettingsView()
     {
         if (settingsPanel == null) return;
@@ -227,6 +257,9 @@ public class PauseMenuManager : MonoBehaviour
         SwitchPauseSubPanel(mainPauseContent, settingsPanel, slideDirection: 1);
     }
 
+    /// <summary>
+    /// Kembali dari sub-panel Settings ke halaman Pause utama dengan animasi geser ke kiri (-1).
+    /// </summary>
     public void CloseSettingsView()
     {
         if (mainPauseContent == null) return;
@@ -235,6 +268,7 @@ public class PauseMenuManager : MonoBehaviour
         SwitchPauseSubPanel(settingsPanel, mainPauseContent, slideDirection: -1);
     }
 
+    // Memulai Coroutine animasi pergantian sub-panel di dalam Pause Menu.
     private void SwitchPauseSubPanel(GameObject fromPanel, GameObject toPanel, int slideDirection)
     {
         if (subPanelCoroutine != null)
@@ -271,6 +305,9 @@ public class PauseMenuManager : MonoBehaviour
         subPanelCoroutine = null;
     }
 
+    /// <summary>
+    /// Pintu masuk publik agar SettingsManager ("Back To Title") bisa memicu navigasi ke Main Menu lewat alur yang sama.
+    /// </summary>
     public void GoToMainMenu()
     {
         OnBackToMenuClicked();
@@ -282,6 +319,7 @@ public class PauseMenuManager : MonoBehaviour
         OpenSettingsView();
     }
 
+    // Mengembalikan waktu game normal, mematikan klik berulang, dan memudarkan layar menuju scene HomeScreen.
     private void OnBackToMenuClicked()
     {
         if (isNavigatingToMenu) return;
@@ -299,6 +337,7 @@ public class PauseMenuManager : MonoBehaviour
 
         try
         {
+            // Cek dulu apakah mainMenuSceneName terdaftar di Build Settings; kalau tidak, fallback aman ke "HomeScreen".
             string target = Application.CanStreamedLevelBeLoaded(mainMenuSceneName) ? mainMenuSceneName : "HomeScreen";
             Utsuru.UI.UISceneFader.LoadSceneWithFade(target);
         }

@@ -1,23 +1,41 @@
+// Mengimpor tipe dasar C#.
 using System;
+// Mengimpor IEnumerator untuk Coroutine transisi resolusi & Canvas.
 using System.Collections;
+// Mengimpor List generik.
 using System.Collections.Generic;
+// Mengimpor tipe inti Unity (MonoBehaviour, Screen, AudioListener, QualitySettings, PlayerPrefs, Mathf).
 using UnityEngine;
+// Mengimpor komponen UI (Button, Image, Slider, CanvasScaler).
 using UnityEngine.UI;
+// Mengimpor SceneManager sebagai fallback pindah scene ke HomeScreen.
 using UnityEngine.SceneManagement;
+// Mengimpor TextMeshPro untuk label nilai & teks tab.
 using TMPro;
+// Mengimpor StarterAssets untuk menerapkan sensitivitas dan invert mouse ke FirstPersonController.
 using StarterAssets;
+// Mengimpor Cinemachine untuk memperbarui Field of View (FOV) kamera pemain.
 using Unity.Cinemachine;
+// Mengimpor Universal Render Pipeline (URP) untuk mengatur mode Anti-Aliasing kamera.
 using UnityEngine.Rendering.Universal;
 
+/// <summary>
+/// Pengelola penuh menu Settings di HomeScreen maupun di dalam Pause Menu.
+/// Menangani 4 kategori tab: Gameplay, Controls, Graphics, dan Audio.
+/// Memakai sistem "Draft lalu Apply": mengubah slider/tombol hanya mengubah pratinjau UI di memori;
+/// pengaturan baru benar-benar disimpan (PlayerPrefs) dan diterapkan ke game setelah tombol Apply ditekan.
+/// Jika pemain keluar lewat Back/ESC tanpa Apply, perubahan draft dibatalkan otomatis.
+/// </summary>
 public class SettingsManager : MonoBehaviour
 {
+    // Pola Singleton untuk scene aktif.
     public static SettingsManager Instance { get; private set; }
 
     [Header("Navigation Tabs")]
-    [SerializeField] private Button tabGameplayBtn;
-    [SerializeField] private Button tabControlsBtn;
-    [SerializeField] private Button tabGraphicsBtn;
-    [SerializeField] private Button tabAudioBtn;
+    [SerializeField] private Button tabGameplayBtn;   // Tombol tab 0: Gameplay.
+    [SerializeField] private Button tabControlsBtn;   // Tombol tab 1: Controls.
+    [SerializeField] private Button tabGraphicsBtn;   // Tombol tab 2: Graphics.
+    [SerializeField] private Button tabAudioBtn;      // Tombol tab 3: Audio.
 
     [SerializeField] private TMP_Text tabGameplayText;
     [SerializeField] private TMP_Text tabControlsText;
@@ -31,9 +49,9 @@ public class SettingsManager : MonoBehaviour
     [SerializeField] private GameObject audioPanel;
 
     [Header("Action Buttons")]
-    [SerializeField] private Button applyBtn;
-    [SerializeField] private Button backBtn;
-    [SerializeField] private Button backToTitleBtn;
+    [SerializeField] private Button applyBtn;        // Tombol Apply untuk menyimpan & menerapkan semua draft setting.
+    [SerializeField] private Button backBtn;         // Tombol Back untuk kembali (membatalkan draft yang belum di-apply).
+    [SerializeField] private Button backToTitleBtn;  // Tombol keluar ke HomeScreen (jika ada di menu Pause).
 
     [Header("Gameplay Controls")]
     [SerializeField] private Button charSetPrevBtn;
@@ -89,16 +107,16 @@ public class SettingsManager : MonoBehaviour
     [Header("References")]
     [SerializeField] private FirstPersonController playerController;
 
-    // Data options
+    // Daftar pilihan tetap (array string & int) untuk masing-masing opsi bertipe panah kiri-kanan.
     private readonly string[] charSetOptions = { "kanji + furigana", "hiragana only", "romaji only" };
     private readonly string[] displayModeOptions = { "Full Screen", "Windowed", "Borderless" };
     private readonly string[] resolutionOptions = { "1920 x 1080", "1600 x 900", "1366 x 768", "1280 x 720", "2560 x 1440" };
     private readonly string[] qualityOptions = { "Low", "Medium", "High", "Epic" };
     private readonly string[] fpsLimitOptions = { "30 FPS", "60 FPS", "120 FPS", "144 FPS", "Unlimited" };
-    private readonly int[] fpsLimitValues = { 30, 60, 120, 144, -1 };
+    private readonly int[] fpsLimitValues = { 30, 60, 120, 144, -1 }; // -1 di Unity berarti Unlimited FPS.
     private readonly string[] aaOptions = { "Off", "FXAA", "SMAA", "TSR" };
 
-    // Current State
+    // State draft saat ini di RAM (diisi dari PlayerPrefs saat muat, lalu berubah sementara selama user mengutak-atik UI).
     private int curCharSetIndex = 0;
     private bool curHideEnglish = false;
     private float curFov = 90f;
@@ -119,22 +137,26 @@ public class SettingsManager : MonoBehaviour
     private float curMusicVol = 100f;
     private float curVoiceVol = 75f;
 
-    private bool isInitialized = false;
+    private bool isInitialized = false; // Penanda Initialize() sudah jalan supaya OnEnable/OnDisable aman memanggil LoadSettings().
+// Blok #if !UNITY_EDITOR hanya aktif di hasil build (.exe), karena mengubah resolusi jendela tidak relevan/mengganggu jendela Game Unity Editor.
 #if !UNITY_EDITOR
     private Coroutine displayApplyCoroutine;
 #endif
 
-    // Visual colors
-    private readonly Color activeTabColor = new Color32(106, 67, 47, 255);    // #6A432F
-    private readonly Color inactiveTabColor = new Color32(165, 138, 125, 255); // #A58A7D
-    private readonly Color toggleOnColor = new Color32(106, 67, 47, 255);     // #6A432F
-    private readonly Color toggleOffColor = new Color32(213, 199, 188, 255); // Soft grayish-cream dot
+    // Konstanta warna visual untuk tab aktif vs tidak aktif serta titik tombol toggle ON vs OFF.
+    private readonly Color activeTabColor = new Color32(106, 67, 47, 255);    // Cokelat tua #6A432F
+    private readonly Color inactiveTabColor = new Color32(165, 138, 125, 255); // Cokelat redup #A58A7D
+    private readonly Color toggleOnColor = new Color32(106, 67, 47, 255);     // Cokelat tua saat ON
+    private readonly Color toggleOffColor = new Color32(213, 199, 188, 255); // Krem abu lembut saat OFF
 
     private void Awake()
     {
         Initialize();
     }
 
+    /// <summary>
+    /// Menyiapkan instance, memuat setting tersimpan, mendaftarkan seluruh tombol/slider, lalu langsung menerapkan setting saat scene terbuka.
+    /// </summary>
     public void Initialize()
     {
         if (Instance == null) Instance = this;
@@ -147,13 +169,14 @@ public class SettingsManager : MonoBehaviour
         LoadSettings();
         EnsureSceneCanvasScalers();
         SetupListeners();
-        SwitchTab(0); // Default Gameplay tab
+        SwitchTab(0); // Tab bawaan saat pertama buka: Gameplay
         ApplySettings();
         isInitialized = true;
     }
 
     private void OnEnable()
     {
+        // Setiap kali panel Settings dibuka kembali, tarik ulang nilai tersimpan agar draft batal sebelumnya tidak tertinggal.
         if (isInitialized)
         {
             LoadSettings();
@@ -162,6 +185,7 @@ public class SettingsManager : MonoBehaviour
 
     private void OnDisable()
     {
+        // Jika panel ditutup lewat Back / ESC tanpa menekan Apply, buang draft dan pulihkan nilai tersimpan.
         if (isInitialized)
         {
             LoadSettings();
@@ -178,10 +202,12 @@ public class SettingsManager : MonoBehaviour
         if (playerController == null)
             playerController = UnityEngine.Object.FindAnyObjectByType<FirstPersonController>(FindObjectsInactive.Include);
 
+        // Terapkan kembali Controls & FOV di Start() untuk memastikan FirstPersonController dan Cinemachine sudah siap sepenuhnya.
         ApplyControlsSettings();
         ApplyFOV(curFov);
     }
 
+    // Menghubungkan seluruh tombol tab, tombol aksi, tombol panah (< >), toggle, dan slider ke method handler-nya.
     private void SetupListeners()
     {
         // Tabs
@@ -226,6 +252,9 @@ public class SettingsManager : MonoBehaviour
         if (voiceVolSlider != null) voiceVolSlider.onValueChanged.AddListener(OnVoiceVolChanged);
     }
 
+    /// <summary>
+    /// Berpindah panel tab Settings (0 = Gameplay, 1 = Controls, 2 = Graphics, 3 = Audio).
+    /// </summary>
     public void SwitchTab(int tabIndex)
     {
         Debug.Log($"[SettingsManager] Switch tab to: {tabIndex}");
@@ -252,8 +281,9 @@ public class SettingsManager : MonoBehaviour
         text.fontStyle = FontStyles.Normal; // Tetap Normal agar font Baloo tidak rusak/terdistorsi saat dipilih
     }
 
-    // --- State Handlers (Draft until Apply is clicked) ---
+    // --- State Handlers (Seluruhnya hanya memperbarui draft di RAM & UI, baru diterapkan setelah tombol Apply ditekan) ---
 
+    // Rumus modulo melingkar: (index + arah + panjang) % panjang -> jika geser kiri dari indeks 0 otomatis melompat ke indeks terakhir.
     private void CycleCharSet(int dir)
     {
         curCharSetIndex = (curCharSetIndex + dir + charSetOptions.Length) % charSetOptions.Length;
@@ -262,6 +292,7 @@ public class SettingsManager : MonoBehaviour
 
     private void ToggleHideEnglish()
     {
+        // Operator '!' membalik boolean (true menjadi false, false menjadi true).
         curHideEnglish = !curHideEnglish;
         UpdateToggleDot(hideEnglishDotImg, curHideEnglish);
     }
@@ -350,6 +381,7 @@ public class SettingsManager : MonoBehaviour
         if (voiceVolValueText != null) voiceVolValueText.text = curVoiceVol.ToString("0");
     }
 
+    // Mengubah warna titik indikator toggle sesuai status ON atau OFF.
     private void UpdateToggleDot(Image dot, bool isOn)
     {
         if (dot != null) dot.color = isOn ? toggleOnColor : toggleOffColor;
@@ -357,6 +389,9 @@ public class SettingsManager : MonoBehaviour
 
     // --- Apply & Save Logic ---
 
+    /// <summary>
+    /// Dipanggil saat tombol 'Apply' diklik: menyimpan permanen ke PlayerPrefs dulu, baru menerapkannya ke game.
+    /// </summary>
     public void OnApplyClicked()
     {
         SaveSettings();
@@ -364,6 +399,9 @@ public class SettingsManager : MonoBehaviour
         Debug.Log("<color=green>[SettingsManager] PENGATURAN BERHASIL DISIMPAN & DITERAPKAN KE GAME!</color>");
     }
 
+    /// <summary>
+    /// Dipanggil saat tombol 'Back' diklik: membatalkan draft yang belum di-apply, lalu kembali ke menu sebelumnya.
+    /// </summary>
     public void OnBackClicked()
     {
         LoadSettings();
@@ -382,6 +420,9 @@ public class SettingsManager : MonoBehaviour
         }
     }
 
+    /// <summary>
+    /// Dipanggil saat tombol 'Back To Title' diklik untuk kembali ke scene HomeScreen.
+    /// </summary>
     public void OnBackToTitleClicked()
     {
         Time.timeScale = 1f;
@@ -398,9 +439,12 @@ public class SettingsManager : MonoBehaviour
         }
     }
 
+    /// <summary>
+    /// Menerapkan seluruh nilai pengaturan aktif ke sistem Audio, Controls, FOV, Display, Grafis, dan DialogueManager.
+    /// </summary>
     public void ApplySettings()
     {
-        // 1. Audio
+        // 1. Audio (Master Volume, BGM Music, dan Voice NPC)
         AudioListener.volume = curMasterVol / 100f;
         Utsuru.Sound.BGMManager.Instance?.RefreshVolume();
         if (DialogueManager.Instance != null && DialogueManager.Instance.VoiceAudioSource != null)
@@ -408,19 +452,19 @@ public class SettingsManager : MonoBehaviour
             DialogueManager.Instance.VoiceAudioSource.volume = curVoiceVol / 100f;
         }
 
-        // 2. Controls
+        // 2. Controls (Sensitivitas mouse & Invert X/Y)
         ApplyControlsSettings();
 
-        // 3. FOV (Cinemachine Camera)
+        // 3. FOV (Kamera Utama & Cinemachine)
         ApplyFOV(curFov);
 
-        // 4. Graphics (Display Mode & Resolution)
+        // 4. Graphics (Display Mode & Resolusi jendela/layar penuh)
         ApplyDisplayAndResolution();
 
-        // 5. Graphics Quality, Anti-Aliasing & FPS
+        // 5. Graphics Quality, Anti-Aliasing, VSync & FPS Limit
         ApplyGraphicsQuality();
 
-        // 6. Dialogue Manager
+        // 6. Dialogue Manager (Sembunyikan/tampilkan terjemahan Inggris)
         if (DialogueManager.Instance != null)
         {
             DialogueManager.HideEnglishTranslation = curHideEnglish;
@@ -428,6 +472,7 @@ public class SettingsManager : MonoBehaviour
         }
     }
 
+    // Mengirim nilai sensitivitas serta status Invert X/Y ke FirstPersonController.
     private void ApplyControlsSettings()
     {
         if (playerController == null)
@@ -442,6 +487,7 @@ public class SettingsManager : MonoBehaviour
         }
     }
 
+    // Menerapkan Field Of View ke Camera.main, CinemachineCamera, serta FOV normal kamera potret.
     private void ApplyFOV(float fov)
     {
         curFov = fov;
@@ -464,6 +510,8 @@ public class SettingsManager : MonoBehaviour
         }
     }
 
+    // Memastikan seluruh CanvasScaler di scene memakai mode ScaleWithScreenSize (patokan 1920x1080)
+    // agar saat pemain mengganti resolusi/Windowed di .exe, UI ikut mengecil proporsional dan tidak terpotong ("nge-zoom").
     private void EnsureSceneCanvasScalers()
     {
         CanvasScaler[] scalers = UnityEngine.Object.FindObjectsByType<CanvasScaler>(FindObjectsInactive.Include, FindObjectsSortMode.None);
@@ -481,6 +529,7 @@ public class SettingsManager : MonoBehaviour
         }
     }
 
+    // Mengubah ukuran & mode tampilan layar (hanya berjalan di hasil build standalone .exe, bukan di Unity Editor).
     private void ApplyDisplayAndResolution()
     {
         EnsureSceneCanvasScalers();
@@ -505,6 +554,7 @@ public class SettingsManager : MonoBehaviour
 #endif
     }
 
+    // Memanggil Screen.SetResolution lalu menunggu 1 frame sebelum memaksa tata letak Canvas dihitung ulang agar rapi.
     private IEnumerator ApplyDisplayAndResolutionRoutine(int targetW, int targetH, FullScreenMode mode)
     {
         Screen.SetResolution(targetW, targetH, mode);
@@ -515,6 +565,7 @@ public class SettingsManager : MonoBehaviour
 #endif
     }
 
+    // Memecah teks seperti "1920 x 1080" di array resolutionOptions menjadi dua angka integer lebar & tinggi.
     private void ParseResolution(int index, out int width, out int height)
     {
         width = 1920;
@@ -529,13 +580,14 @@ public class SettingsManager : MonoBehaviour
         }
     }
 
+    // Menerapkan tingkat kualitas grafis, VSync, FPS Limit, jarak bayangan (shadowDistance), LOD Bias, dan Anti-Aliasing URP.
     private void ApplyGraphicsQuality()
     {
         QualitySettings.SetQualityLevel(Mathf.Clamp(curQualityIndex, 0, QualitySettings.names.Length - 1), true);
         QualitySettings.vSyncCount = curVsync ? 1 : 0;
         Application.targetFrameRate = fpsLimitValues[curFpsLimitIndex];
 
-        // Terapkan Shadow Distance & LOD Bias nyata agar perbedaan grafis langsung terlihat jelas
+        // Terapkan Shadow Distance & LOD Bias nyata agar perbedaan grafis Low/Medium/High/Epic langsung terlihat jelas.
         switch (curQualityIndex)
         {
             case 0: // Low
@@ -556,7 +608,7 @@ public class SettingsManager : MonoBehaviour
                 break;
         }
 
-        // Terapkan Anti-Aliasing URP langsung pada Camera
+        // Terapkan mode Anti-Aliasing URP langsung pada komponen UniversalAdditionalCameraData di Main Camera.
         if (Camera.main != null)
         {
             var camData = Camera.main.GetComponent<UniversalAdditionalCameraData>();
@@ -573,6 +625,7 @@ public class SettingsManager : MonoBehaviour
         }
     }
 
+    // Menyimpan seluruh setting aktif ke penyimpanan PlayerPrefs di disk (dipanggil saat tombol Apply ditekan).
     private void SaveSettings()
     {
         PlayerPrefs.SetInt("Setting_CharacterSet", curCharSetIndex);
@@ -594,9 +647,10 @@ public class SettingsManager : MonoBehaviour
         PlayerPrefs.SetFloat("Setting_MasterVol", curMasterVol);
         PlayerPrefs.SetFloat("Setting_MusicVol", curMusicVol);
         PlayerPrefs.SetFloat("Setting_VoiceVol", curVoiceVol);
-        PlayerPrefs.Save();
+        PlayerPrefs.Save(); // Paksa langsung ditulis ke disk agar tidak hilang bila game tiba-tiba tertutup.
     }
 
+    // Membaca seluruh setting tersimpan dari PlayerPrefs (atau nilai default bila baru pertama kali main) lalu memperbarui UI.
     private void LoadSettings()
     {
         curCharSetIndex = PlayerPrefs.GetInt("Setting_CharacterSet", 0);
@@ -622,6 +676,7 @@ public class SettingsManager : MonoBehaviour
         UpdateAllUIElements();
     }
 
+    // Menyinkronkan teks label, posisi slider, dan titik indikator seluruh kontrol UI di semua tab agar cocok dengan state saat ini.
     private void UpdateAllUIElements()
     {
         if (charSetValueText != null) charSetValueText.text = charSetOptions[curCharSetIndex];
